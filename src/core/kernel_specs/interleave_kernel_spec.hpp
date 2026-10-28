@@ -8,6 +8,7 @@
 
 #include "framework/interleave_fallback_kernel_fwd.hpp"
 #include "framework/interleave_split_complex_kernels.hpp"
+#include "framework/interleave_expanded_complex_kernels.hpp"
 #include "framework/tile_interleave.hpp"
 #include "framework/linalg_util.hpp"
 #include "framework/vector_length.hpp"
@@ -226,6 +227,7 @@ struct interleave_kernel_spec {
 	matrix_requirement                             matrix_req;
 	interleave_kernel_f<SrcDataType, DstDataType> *kernel;
 	packing_format                                 packed_format = packing_format::interleaved;
+	extensions                                     required_extension = extensions::neon;
 };
 
 template<kernel_inttype Flags, typename SrcDataType, typename DstDataType>
@@ -270,6 +272,7 @@ auto find_interleave_spec(const InterleaveKernelSpecsType& specs, const SrcMatri
 
 	const auto it = std::find_if(std::begin(specs), std::end(specs), [&](const auto& spec) {
 			return spec.packed_format == dst_mat_spec.packed_format
+			   && (spec.required_extension != extensions::sme2 || pctx.architecture_spec.get_accelerator_count() > 0)
 			   && spec.cntg_interleave() == dst_mat_spec.cntg_interleave()
 			   &&  spec.strd_interleave() == dst_mat_spec.strd_interleave()
 			   && ( spec.cntg_interleave() == 1 || spec.cntg_interleave_step == dst_mat_spec.cntg_interleave_step )

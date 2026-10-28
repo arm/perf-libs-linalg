@@ -659,6 +659,14 @@
   ],
   "specialization<kernel_inttype(interleave_flags::None),c32,c32,ArchitectureSpec>": [
     {
+      "extensions": "sme2",
+      "strd_interleave": {"vector_length_multiplier": 2},
+      "split_factor": 0,
+      "packed_format": "expanded_complex",
+      "matrix_req": "matrix_requirement::strd_one",
+      "kernel": "interleave_expanded_complex_sme2_c32_adapter"
+    },
+    {
       "extensions": "sve",
       "strd_interleave": {"vector_length_multiplier": 2},
       "cntg_interleave_step": 0,

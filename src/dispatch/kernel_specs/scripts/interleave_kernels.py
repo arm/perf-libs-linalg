@@ -93,7 +93,7 @@ class InterleaveKernelSpec:
             strd_interleave = resolve_interleave(
                 requirement["strd_interleave"], data_type, vector_length_bits
             )
-            candidate_bits = vector_length_bits if self.extensions == "sve" else 128
+            candidate_bits = vector_length_bits if self.extensions in ("sve", "sme2") else 128
             if (
                 resolve_interleave(self.cntg_interleave, data_type, candidate_bits)
                 == cntg_interleave
@@ -129,6 +129,7 @@ class InterleaveKernelSpec:
             self.matrix_req,
             kernel,
             f"packing_format::{self.packed_format}",
+            f"extensions::{self.extensions}",
         )
         return f"    interleave_kernel_spec {{ {', '.join(values)} }},"
 
@@ -200,8 +201,10 @@ class InterleaveKernelTable:
             f"constexpr auto {target} = "
         )
 
+        # Generate entries for sme2, these are then filtered out by checks in
+        # interleave_kernel_spec.hpp, where it can be checked to see if accelerators are present.
         baseline_entries = tuple(
-            entry for entry in self.entries if entry.extensions == "neon"
+            entry for entry in self.entries if entry.extensions in ("neon", "sme2")
         )
         if len(baseline_entries) == len(self.entries):
             return f"{declaration}{self.array_cpp(self.entries)};"
