@@ -1,0 +1,132 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+ * SPDX-License-Identifier: MIT OR (Apache-2.0 WITH LLVM-exception)
+ */
+
+#include "framework/interleave_expanded_complex_kernels.hpp"
+#include "framework/linalg_util.hpp"
+#include <arm_sme.h>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace perflibs::linalg {
+
+__attribute__((always_inline))
+inline void expanded_complex_store_columns(
+		float* dst, std::size_t panel_offset, std::size_t src_col, std::uint32_t real_rows_per_panel,
+		std::uint32_t fp32_lanes, svfloat32_t even_col_lo, svfloat32_t even_col_hi, svbool_t pg_lo,
+		svbool_t pg_hi) __arm_streaming {
+
+	const svbool_t ptrue = svptrue_b32();
+	const svbool_t pfalse = svpfalse_b();
+	const svbool_t pimag = svzip1_b32(pfalse, ptrue);
+
+	// Construct the duplicated column: [ar, ai] -> [-ai, ar]
+	// Invert the sign of every odd element in the vector.
+	svfloat32_t odd_col_lo = svneg_f32_m(even_col_lo, pimag, even_col_lo);
+	svfloat32_t odd_col_hi = svneg_f32_m(even_col_hi, pimag, even_col_hi);
+
+	const svuint64_t u64_odd_col_lo = svreinterpret_u64_f32(odd_col_lo);
+	const svuint64_t u64_odd_col_hi = svreinterpret_u64_f32(odd_col_hi);
+	// Swap pairs of elements.
+	odd_col_lo = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_odd_col_lo));
+	odd_col_hi = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_odd_col_hi));
+
+	float* even_col_addr = dst + panel_offset + (2 * src_col * real_rows_per_panel);
+	float* odd_col_addr = even_col_addr + real_rows_per_panel;
+
+	// Using predicates at the store instrs here makes it so the 'padded parts' of memory aren't
+	// touched.
+	svst1_f32(pg_lo, even_col_addr, even_col_lo);
+	svst1_f32(pg_hi, even_col_addr + fp32_lanes, even_col_hi);
+	svst1_f32(pg_lo, odd_col_addr, odd_col_lo);
+	svst1_f32(pg_hi, odd_col_addr + fp32_lanes, odd_col_hi);
+}
+
+
+template<kernel_inttype CntgInterleave, typename SrcDataType, typename DstDataType,
+		typename SrcCntgStepType, typename SrcStrdStepType>
+void interleave_expanded_complex_sme2_c32_impl(std::size_t src_cntg, std::size_t src_strd,
+		const SrcDataType *src, SrcCntgStepType src_cntg_step, SrcStrdStepType src_strd_step,
+		std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step)
+		__arm_streaming {
+
+	static_assert(CntgInterleave == 1);
+	static_assert(std::is_same_v<SrcDataType, std::complex<float>>);
+	static_assert(std::is_same_v<DstDataType, float>);
+
+	PERFLIBS_ASSERT(src_strd_step == 1,
+			"Non-transposed packing requires contiguous elements along the M dimension.");
+	PERFLIBS_ASSERT(dst_cntg / 2 >= src_cntg, "Destination K extent too small.");
+	PERFLIBS_ASSERT(src_strd * 2 == dst_strd,
+			"Destination M extent must be exactly twice the source extent.");
+
+	const std::uint32_t fp32_lanes = svcntw();
+	const std::uint32_t real_rows_per_panel = 2 * fp32_lanes;
+	const std::size_t num_panels = (dst_strd / real_rows_per_panel) +
+			(dst_strd % real_rows_per_panel != 0);
+
+	PERFLIBS_ASSERT(dst_strd_step >= dst_cntg * real_rows_per_panel,
+			"Destination panel stride is too small.");
+
+	const svfloat32_t zero = svdup_n_f32(0.0f);
+
+	for (std::size_t panel = 0; panel < num_panels; ++panel) {
+		const std::size_t first_m = panel * fp32_lanes;
+		// Add this float offset to dst to get the output panel address.
+		const std::size_t panel_offset = panel * dst_strd_step;
+		// Number of complex rows remaining in the source.
+		const std::size_t remaining_complex = src_strd - first_m;
+
+		const std::size_t remaining_floats = remaining_complex * 2;
+
+		// Getting 2VL worth of elements per iteration, so need two predicates.
+		const svbool_t pg_lo = svwhilelt_b32(std::uint64_t{0},
+				static_cast<std::uint64_t>(remaining_floats));
+		const svbool_t pg_hi = svwhilelt_b32(static_cast<std::uint64_t>(std::size_t{fp32_lanes}),
+				static_cast<std::uint64_t>(remaining_floats));
+
+		for (std::size_t src_col = 0; src_col < src_cntg; ++src_col) {
+			const float* column = reinterpret_cast<const float*>(
+					src + first_m + (src_col * src_cntg_step));
+			const svfloat32_t col_lo = svld1_f32(pg_lo, column);
+			svfloat32_t col_hi = zero;
+			if (remaining_complex > fp32_lanes / 2)
+				col_hi = svld1_f32(pg_hi, column + fp32_lanes);
+
+			expanded_complex_store_columns(dst, panel_offset, src_col, real_rows_per_panel,
+					fp32_lanes, col_lo, col_hi, pg_lo, pg_hi);
+		}
+	}
+}
+
+// expanded_complex format maps to the term 'pack1e' from the paper:
+// Implementing High-Performance Complex Matrix Multiplication Via the 1M Method by Field G. Van
+// Zee.
+
+// Source dimensions and strides are in terms of complex elements.
+// Destination dimensions, offsets and strides are in terms of floats.
+// Full output panels must be allocated, but padding is not initialised.
+template<kernel_inttype CntgInterleave, typename SrcDataType, typename DstDataType>
+void interleave_expanded_complex_sme2_c32(std::size_t src_cntg, std::size_t src_strd,
+		const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
+		std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step) {
+
+	PERFLIBS_ASSERT(src_strd_step == 1,
+		"Expanded complex packing requires contiguous input along M.");
+	interleave_expanded_complex_sme2_c32_impl<CntgInterleave>(
+		src_cntg, src_strd, src, src_cntg_step, std::size_t{1},
+		dst_cntg, dst_strd, dst, dst_strd_step);
+}
+
+
+// Explicitly tell the compiler to make a compiled version of
+// interleave_expanded_complex_sme2_c32 with CntgInterleave = 1 and required data types.
+template void interleave_expanded_complex_sme2_c32<1_ki, std::complex<float>, float>(
+		std::size_t, std::size_t, const std::complex<float>*,
+		std::size_t, std::size_t,
+		std::size_t, std::size_t, float*, std::size_t);
+
+} // namespace perflibs::linalg
