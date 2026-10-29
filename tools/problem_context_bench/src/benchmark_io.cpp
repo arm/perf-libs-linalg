@@ -12,11 +12,13 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
+#include <stdexcept>
 #include <utility>
 
 namespace perflibs::linalg {
 
-bench_settings parse_bench_settings(const nlohmann::json& j, std::size_t n_strategies) {
+bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std::string_view> strategy_names) {
+	const auto n_strategies = strategy_names.size();
 	const auto pre_runs    = from_json_or(j, "pre_runs",    1_ki               );
 	const auto nruns       = from_json_or(j, "nruns",       1_ki               );
 	const auto niters      = from_json_or(j, "niters",      1_ki               );
@@ -25,14 +27,33 @@ bench_settings parse_bench_settings(const nlohmann::json& j, std::size_t n_strat
 
 	ignore.resize(n_strategies, false);
 
+	// last_strategy is exclusive.
 	const auto [first_strategy, last_strategy] = [&] {
-		if(const auto si_type = perflibs::from_json<std::string>(j, "strategy"); si_type && *si_type == "sweep") {
-			return std::pair { 0uz, n_strategies };
+		if (const auto name = perflibs::from_json<std::string>(j, "strategy")) {
+			if (*name == "sweep") {
+				return std::pair { 0uz, n_strategies };
+			}
+			for (std::size_t i = 0; i < strategy_names.size(); ++i) {
+				if (strategy_names[i] == *name) {
+					return std::pair { i, i + 1uz };
+				}
+			}
+			std::string message = "Unknown strategy '" + *name + "'. Available strategies:";
+			for (const auto available : strategy_names) {
+				message += " " + std::string(available);
+			}
+			throw std::invalid_argument(message);
 		}
 
-		const auto strategy_index = from_json_or(j, "strategy", 0uz);
+		const auto strategy_index = perflibs::from_json<std::size_t>(j, "strategy");
+		if (!strategy_index) {
+			throw std::invalid_argument("strategy must be an integer index, a strategy name, or 'sweep'");
+		}
+		if (*strategy_index >= n_strategies) {
+			throw std::out_of_range("Strategy index is out of range");
+		}
 
-		return std::pair { strategy_index, strategy_index + 1uz };
+		return std::pair { *strategy_index, *strategy_index + 1uz };
 	}();
 
 	return { { pre_runs, nruns, niters, target_secs }, std::move(ignore), first_strategy, last_strategy };

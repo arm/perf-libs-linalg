@@ -25,7 +25,11 @@ namespace perflibs::linalg {
 // Keep any data used by prepare alive until bench() returns.
 template<typename ProblemContext, typename Prepare>
 void bench(const nlohmann::json& j, const ProblemContext& pctx_base, const Prepare& prepare=null_prepare { } ) {
-	auto settings = parse_bench_settings(j, get_n_strategies(pctx_base));
+	std::vector<std::string_view> strategy_names(get_n_strategies(pctx_base));
+	for (std::size_t i = 0; i < strategy_names.size(); ++i) {
+		strategy_names[i] = get_strategy_name(pctx_base, i);
+	}
+	auto settings = parse_bench_settings(j, strategy_names);
 	auto output = make_bench_output(j);
 
 	for(auto si = settings.first_strategy; si != settings.last_strategy; ++si) {
@@ -41,7 +45,7 @@ void bench(const nlohmann::json& j, const ProblemContext& pctx_base, const Prepa
 			[&] { return compute_index(pctx_base, si); });
 		const auto result = make_bench_result(measurement, nflops);
 
-		append_bench_result(output, si, get_strategy_name(pctx_base, si), result);
+		append_bench_result(output, si, strategy_names[si], result);
 		if (result.out_of_time) {
 			settings.ignore[si] = true;
 		}

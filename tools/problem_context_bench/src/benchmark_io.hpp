@@ -11,6 +11,7 @@
 #include "statistics.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -31,7 +32,7 @@ struct bench_result {
 	double max_mflops;
 };
 
-bench_settings parse_bench_settings(const nlohmann::json& j, std::size_t n_strategies);
+bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std::string_view> strategy_names);
 bench_result make_bench_result(const measurement_result& measurement, double nflops);
 nlohmann::json make_bench_output(const nlohmann::json& j);
 void append_bench_result(nlohmann::json& output, std::size_t index, std::string_view name,
