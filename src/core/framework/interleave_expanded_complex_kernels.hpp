@@ -12,10 +12,12 @@
 
 namespace perflibs::linalg {
 
-template<kernel_inttype CntgInterleave, bool Conj, typename SrcDataType, typename DstDataType>
+template<kernel_inttype CntgInterleave, bool Conj, bool ComplexAlpha, typename SrcDataType,
+    typename DstDataType>
 void interleave_expanded_complex_sme2_c32(std::size_t src_cntg, std::size_t src_strd,
 	const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
-	std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step);
+	std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step,
+	SrcDataType alpha);
 
 template<bool Conj>
 PERFLIBS_LINALG_INLINE
@@ -25,8 +27,23 @@ void interleave_expanded_complex_sme2_c32_adapter(std::size_t src_cntg, std::siz
 	// The view uses complex elements, but the expanded_complex kernel writes a real matrix with
 	// twice as many elements in the cntg and strd dimensions. Convert the dst_strd_step (panel
 	// stride) from complex elements to real elements too.
-	interleave_expanded_complex_sme2_c32<1_ki, Conj>(src_cntg, src_strd, src, src_cntg_step,
-		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r32*>(dst), 2 * dst_strd_step);
+	interleave_expanded_complex_sme2_c32<1_ki, Conj, false>(src_cntg, src_strd, src, src_cntg_step,
+		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r32*>(dst), 2 * dst_strd_step,
+		c32{1.0f, 0.0f});
+}
+
+// Need this second adapter as adding an alpha argument in the adapter above would require changing
+// the function signature for all interleave kernels.
+template<bool Conj>
+PERFLIBS_LINALG_INLINE
+void scaled_interleave_expanded_complex_sme2_c32_adapter(std::size_t src_cntg,
+	std::size_t src_strd, const c32 *src, std::size_t src_cntg_step, std::size_t src_strd_step,
+	std::size_t dst_cntg, std::size_t dst_strd, c32 *dst, std::size_t dst_strd_step,
+	kernel_inttype, kernel_inttype, c32 alpha) {
+	// Pass in alpha from the adapter call.
+	interleave_expanded_complex_sme2_c32<1_ki, Conj, true>(src_cntg, src_strd, src, src_cntg_step,
+		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r32*>(dst), 2 * dst_strd_step,
+		alpha);
 }
 
 } // namespace perflibs::linalg

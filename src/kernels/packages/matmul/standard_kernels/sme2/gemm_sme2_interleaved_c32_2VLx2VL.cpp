@@ -19,6 +19,13 @@ void sme2_interleaved_nomerge_c32_mopa_2VLx2VL(const perflibs::c32 *A, const per
 
 	// Complex beta will have been handled in `kernel_exec.hpp`, where it is then set to one.
 
+	// Packing kernel will have already multiplied the A matrix by alpha when its imag part is not
+	// zero. In this case can set it to one here.
+	float alpha_real = alpha.real();
+	if (alpha.imag() != 0.0f) {
+		alpha_real = 1.0f;
+	}
+
 	sme2_interleaved_nomerge_fp32_mopa_2VLx2VL(
 		reinterpret_cast<const float *>(A),
 		// B uses pack1r as part of the 1M method described in the paper: 'Implementing
@@ -30,7 +37,7 @@ void sme2_interleaved_nomerge_c32_mopa_2VLx2VL(const perflibs::c32 *A, const per
 		2 * m,
 		n,
 		2 * (n == 1 ? m : ldc),
-		alpha.real(),
+		alpha_real,
 		beta.real());
 }
 

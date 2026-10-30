@@ -206,12 +206,12 @@ void t_interleave_physical_packed_dst_shim(
 		dst_cntg * interleave, iround_div(dst_strd, interleave), dst, dst_strd_step);
 }
 
-template<typename InterleaveKernel, typename SrcMatrixType, typename DstMatrixType>
-auto invoke(const InterleaveKernel kernel, const SrcMatrixType& src, const DstMatrixType& dst) {
+template<typename InterleaveKernel, typename SrcMatrixType, typename DstMatrixType, typename... Args>
+auto invoke(const InterleaveKernel kernel, const SrcMatrixType& src, const DstMatrixType& dst, Args... args) {
 	return kernel(
 		src.cntg(), src.strd(), src.data(), src.cntg_step(), src.strd_step(),
 		dst.cntg(), dst.strd(), dst.data(),                  dst.strd_tile_step(),
-		src.absolute_cntg(), src.absolute_strd());
+		src.absolute_cntg(), src.absolute_strd(), args...);
 }
 
 template<typename SrcDataType, typename DstDataType>

@@ -664,7 +664,8 @@
       "split_factor": 0,
       "packed_format": "expanded_complex",
       "matrix_req": "matrix_requirement::strd_one",
-      "kernel": "interleave_expanded_complex_sme2_c32_adapter<false>"
+      "kernel": "interleave_expanded_complex_sme2_c32_adapter<false>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c32_adapter<false>"
     },
     {
       "extensions": "sme2",
@@ -672,7 +673,8 @@
       "split_factor": 0,
       "packed_format": "expanded_complex",
       "matrix_req": "matrix_requirement::cntg_one",
-      "kernel": "interleave_expanded_complex_sme2_c32_adapter<false>"
+      "kernel": "interleave_expanded_complex_sme2_c32_adapter<false>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c32_adapter<false>"
     },
     {
       "extensions": "sve",
@@ -810,7 +812,8 @@
       "split_factor": 0,
       "packed_format": "expanded_complex",
       "matrix_req": "matrix_requirement::strd_one",
-      "kernel": "interleave_expanded_complex_sme2_c32_adapter<true>"
+      "kernel": "interleave_expanded_complex_sme2_c32_adapter<true>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c32_adapter<true>"
     },
     {
       "extensions": "sme2",
@@ -818,7 +821,8 @@
       "split_factor": 0,
       "packed_format": "expanded_complex",
       "matrix_req": "matrix_requirement::cntg_one",
-      "kernel": "interleave_expanded_complex_sme2_c32_adapter<true>"
+      "kernel": "interleave_expanded_complex_sme2_c32_adapter<true>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c32_adapter<true>"
     }
   ],
   "specialization<kernel_inttype(interleave_flags::None),c64,c64,ArchitectureSpec>": [

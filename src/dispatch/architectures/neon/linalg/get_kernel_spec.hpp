@@ -8,6 +8,7 @@
 
 #include "matrix/interleaved_tile_matrix_base.hpp"
 #include "matrix/packed_complex_matrix.hpp"
+#include "matrix/operations.hpp"
 
 #include "spec/routine_specs.hpp"
 #include "spec/problem_context.hpp"
@@ -643,16 +644,47 @@ struct expanded_complex_format : basic_interleave_format<KernelInvoker> {
 
 template<typename KernelInvoker>
 struct packed_complex_format : basic_interleave_format<KernelInvoker> {
+	using scalar_type = typename KernelInvoker::dst_data_type;
+
 	// Complex kernels can require different packing formats.
 	// Select the view at runtime using the chosen compute kernel's packing requirements.
 	packing_format packed_format;
+	scalar_type packing_alpha = one<scalar_type>;
 
+	// Override the inherited packing operation as the real kernel can not apply complex alpha.
+	// Fold into A when creating the expanded-complex format instead.
 	template<typename SrcMatrixType, typename DstMatrixType>
 	PERFLIBS_LINALG_INLINE
 	void pack(const SrcMatrixType& src, const DstMatrixType& dst) const {
-		// Select the concrete destination view once per packing call.
+		// Select the concrete view once per packing call.
 		// Element access then uses that view's reference type throughout.
 		dst.visit([&](const auto& packed) {
+			if constexpr(is_general_matrix_v<SrcMatrixType>) {
+				if (packed_format == packing_format::expanded_complex &&
+						packing_alpha.imag() != 0) {
+					// Use the registered scaled kernel pointer to call the packing kernel, which
+					// can also fold alpha into the A matrix.
+					const auto scaled_kernel = this->interleave_kernel_spec.scaled_kernel;
+
+					if (scaled_kernel) {
+						invoke(scaled_kernel, src, packed, packing_alpha);
+					} else {
+						// Preserve complex alpha when no scaled packing kernel matches.
+						const auto cntg_last = min(src.cntg(), packed.cntg());
+						for (kernel_inttype i = 0; i < min(src.strd(), packed.strd()); ++i) {
+							for (kernel_inttype j = 0; j < cntg_last; ++j) {
+								packed(j, i) = src(j, i) * packing_alpha;
+							}
+							// Zero elements from cntg_last to packed.cntg() which have no source value.
+							for (kernel_inttype j = cntg_last; j < packed.cntg(); ++j) {
+								packed(j, i) = zero<scalar_type>;
+							}
+						}
+					}
+					return;
+				}
+			}
+
 			KernelInvoker::pack(src, packed);
 		});
 	}
@@ -770,13 +802,20 @@ auto get_spec_system(convert_object_tag<WhichMatrixVal, GemmKernelSpec> tag, con
 			 : tag.interleave_matmul_kernel_spec.b_interleave_spec;
 	}();
 
-	return convert {
-		get_format_object(
-			get_interleave_kernel(src, dst_matrix_spec, pctx, system),
-			dst_matrix_spec,
-			tag.interleave_matmul_kernel_spec
-		)
-	};
+	auto format = get_format_object(
+		get_interleave_kernel(src, dst_matrix_spec, pctx, system),
+		dst_matrix_spec,
+		tag.interleave_matmul_kernel_spec
+	);
+
+	if constexpr(WhichMatrixVal == which_matrix::a &&
+		std::is_same_v<typename ProblemContext::scalar_type, c32> &&
+		is_general_matrix_v<std::decay_t<decltype(src)>>) {
+		// The format folds complex alpha into expanded A when packing.
+		format.packing_alpha = pctx.alpha;
+	}
+
+	return convert { std::move(format) };
 }
 
 } //namespace perflibs::linalg::spec
