@@ -45,7 +45,9 @@ public:
 		 */
 		else if(apply_beta_!=value_support::all) {
 			// Some kernels need external support to handle beta=0 cases
-			if (beta == zero<Scalar>) {
+			// Kernels supporting real beta also support 0, so leave that case to
+			// be handled by the kernel so there is not an additional write pass over C.
+			if (beta == zero<Scalar> && apply_beta_ != value_support::real) {
 				set(beta, c);
 				beta = one<Scalar>;
 			}
@@ -55,6 +57,15 @@ public:
 			*/
 			else if (apply_beta_==value_support::one) {
 				scale(beta, c);
+			}
+			else if (apply_beta_ == value_support::real) {
+				if constexpr (is_complex_v<Scalar>) {
+					if (beta.imag() != zero<remove_complex_t<Scalar>>) {
+						// Apply complex beta here as the kernel will only handle real beta.
+						scale(beta, c);
+						beta = one<Scalar>;
+					}
+				}
 			}
 		}
 

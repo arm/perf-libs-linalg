@@ -316,7 +316,7 @@
 		"symbol": "sme2_interleaved_nomerge_c32_mopa_2VLx2VL",
 		"c_type": "c32",
 		"cntg_unroll": 1,
-		"apply_beta": "all",
+		"apply_beta": "real",
 		"extensions": "sme2",
 		"a_interleave_spec": {
 			"datatype": "c32",

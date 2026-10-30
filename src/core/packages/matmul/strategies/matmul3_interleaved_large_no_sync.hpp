@@ -196,7 +196,7 @@ public:
 	bool can_compute(const ProblemContext& pctx) const {
 		// Temporary check to ensure that SME CGEMM is not used with parameters it can't yet handle
 		if constexpr(UseAccelerator && std::is_same_v<typename ProblemContext::scalar_type, c32>){
-			if(pctx.alpha.imag() != 0 || pctx.beta.imag() != 0)
+			if(pctx.alpha.imag() != 0)
 				return false;
 		}
 

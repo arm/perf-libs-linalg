@@ -17,6 +17,8 @@ void sme2_interleaved_nomerge_c32_mopa_2VLx2VL(const perflibs::c32 *A, const per
 		perflibs::c32 *C, kernel_inttype k, kernel_inttype m, kernel_inttype n, kernel_inttype ldc,
 		perflibs::c32 alpha, perflibs::c32 beta) {
 
+	// Complex beta will have been handled in `kernel_exec.hpp`, where it is then set to one.
+
 	sme2_interleaved_nomerge_fp32_mopa_2VLx2VL(
 		reinterpret_cast<const float *>(A),
 		// B uses pack1r as part of the 1M method described in the paper: 'Implementing
