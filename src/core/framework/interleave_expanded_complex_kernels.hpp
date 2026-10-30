@@ -12,11 +12,12 @@
 
 namespace perflibs::linalg {
 
-template<kernel_inttype CntgInterleave, typename SrcDataType, typename DstDataType>
+template<kernel_inttype CntgInterleave, bool Conj, typename SrcDataType, typename DstDataType>
 void interleave_expanded_complex_sme2_c32(std::size_t src_cntg, std::size_t src_strd,
 	const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
 	std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step);
 
+template<bool Conj>
 PERFLIBS_LINALG_INLINE
 void interleave_expanded_complex_sme2_c32_adapter(std::size_t src_cntg, std::size_t src_strd,
 	const c32 *src, std::size_t src_cntg_step, std::size_t src_strd_step, std::size_t dst_cntg,
@@ -24,7 +25,7 @@ void interleave_expanded_complex_sme2_c32_adapter(std::size_t src_cntg, std::siz
 	// The view uses complex elements, but the expanded_complex kernel writes a real matrix with
 	// twice as many elements in the cntg and strd dimensions. Convert the dst_strd_step (panel
 	// stride) from complex elements to real elements too.
-	interleave_expanded_complex_sme2_c32<1_ki>(src_cntg, src_strd, src, src_cntg_step,
+	interleave_expanded_complex_sme2_c32<1_ki, Conj>(src_cntg, src_strd, src, src_cntg_step,
 		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r32*>(dst), 2 * dst_strd_step);
 }
 

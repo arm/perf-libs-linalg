@@ -13,6 +13,7 @@
 
 namespace perflibs::linalg {
 
+template<bool Conj>
 __attribute__((always_inline))
 inline void expanded_complex_store_columns(
 		float* dst, std::size_t panel_offset, std::size_t src_col, std::uint32_t real_rows_per_panel,
@@ -21,18 +22,34 @@ inline void expanded_complex_store_columns(
 
 	const svbool_t ptrue = svptrue_b32();
 	const svbool_t pfalse = svpfalse_b();
-	const svbool_t pimag = svzip1_b32(pfalse, ptrue);
 
-	// Construct the duplicated column: [ar, ai] -> [-ai, ar]
-	// Invert the sign of every odd element in the vector.
-	svfloat32_t odd_col_lo = svneg_f32_m(even_col_lo, pimag, even_col_lo);
-	svfloat32_t odd_col_hi = svneg_f32_m(even_col_hi, pimag, even_col_hi);
+	// Swap pairs of elements in duplicated col
+	const svuint64_t u64_even_col_lo = svreinterpret_u64_f32(even_col_lo);
+	const svuint64_t u64_even_col_hi = svreinterpret_u64_f32(even_col_hi);
+	svfloat32_t odd_col_lo = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_even_col_lo));
+	svfloat32_t odd_col_hi = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_even_col_hi));
 
-	const svuint64_t u64_odd_col_lo = svreinterpret_u64_f32(odd_col_lo);
-	const svuint64_t u64_odd_col_hi = svreinterpret_u64_f32(odd_col_hi);
-	// Swap pairs of elements.
-	odd_col_lo = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_odd_col_lo));
-	odd_col_hi = svreinterpret_f32_u64(svrevw_u64_x(ptrue, u64_odd_col_hi));
+	if constexpr(Conj){
+		// For conjugated input:
+		// A = ar
+		//     ai
+		// Becomes: A' = ar ai
+		//              -ai ar
+		// So conjugate even cols, swap odd cols (done above).
+		const svbool_t pimag = svzip1_b32(pfalse, ptrue);
+		even_col_lo = svneg_f32_m(even_col_lo, pimag, even_col_lo);
+		even_col_hi = svneg_f32_m(even_col_hi, pimag, even_col_hi);
+	} else {
+		// For non-conjugated input:
+		// A = ar
+		//     ai
+		// Becomes: A' = ar -ai
+		//               ai  ar
+		// So conjugate swapped odd cols. The swapping is done above.
+		const svbool_t pimag_swapped = svzip1_b32(ptrue, pfalse);
+		odd_col_lo = svneg_f32_m(odd_col_lo, pimag_swapped, odd_col_lo);
+		odd_col_hi = svneg_f32_m(odd_col_hi, pimag_swapped, odd_col_hi);
+	}
 
 	float* even_col_addr = dst + panel_offset + (2 * src_col * real_rows_per_panel);
 	float* odd_col_addr = even_col_addr + real_rows_per_panel;
@@ -45,7 +62,8 @@ inline void expanded_complex_store_columns(
 	svst1_f32(pg_hi, odd_col_addr + fp32_lanes, odd_col_hi);
 }
 
-template<typename SrcDataType, typename SrcCntgStepType>
+
+template<bool Conj, typename SrcDataType, typename SrcCntgStepType>
 __attribute__((always_inline))
 inline void expanded_complex_notrans_columns(std::size_t src_cntg, const SrcDataType *src,
 		SrcCntgStepType src_cntg_step, std::size_t first_m, std::size_t remaining_complex,
@@ -62,13 +80,13 @@ inline void expanded_complex_notrans_columns(std::size_t src_cntg, const SrcData
 		if (remaining_complex > fp32_lanes / 2)
 			col_hi = svld1_f32(pg_hi, column + fp32_lanes);
 
-		expanded_complex_store_columns(dst, panel_offset, src_col, real_rows_per_panel,
+		expanded_complex_store_columns<Conj>(dst, panel_offset, src_col, real_rows_per_panel,
 			fp32_lanes, col_lo, col_hi, pg_lo, pg_hi);
 	}
 }
 
 
-template<typename SrcDataType, typename SrcStrdStepType>
+template<bool Conj, typename SrcDataType, typename SrcStrdStepType>
 __attribute__((__always_inline__))
 inline void expanded_complex_trans_columns(std::size_t src_cntg, const SrcDataType *src,
 		SrcStrdStepType src_strd_step, std::size_t first_m, std::size_t remaining_complex,
@@ -113,15 +131,15 @@ inline void expanded_complex_trans_columns(std::size_t src_cntg, const SrcDataTy
 					svread_ver_za64_u64_m(zero_complex, pg_m_lo, 0, tile_col));
 			const svfloat32_t col_hi = svreinterpret_f32_u64(
 					svread_ver_za64_u64_m(zero_complex, pg_m_hi, 1, tile_col));
-			expanded_complex_store_columns(dst, panel_offset, first_k + tile_col,
-				real_rows_per_panel, fp32_lanes, col_lo, col_hi, pg_lo, pg_hi);
+			expanded_complex_store_columns<Conj>(dst, panel_offset, first_k + tile_col,
+					real_rows_per_panel, fp32_lanes, col_lo, col_hi, pg_lo, pg_hi);
 		}
 	}
 }
 
 
-template<kernel_inttype CntgInterleave, bool Trans, typename SrcDataType, typename DstDataType,
-		typename SrcCntgStepType, typename SrcStrdStepType>
+template<kernel_inttype CntgInterleave, bool Trans, bool Conj, typename SrcDataType,
+	typename DstDataType, typename SrcCntgStepType, typename SrcStrdStepType>
 __arm_new("za")
 void interleave_expanded_complex_sme2_c32_impl(std::size_t src_cntg, std::size_t src_strd,
 		const SrcDataType *src, SrcCntgStepType src_cntg_step, SrcStrdStepType src_strd_step,
@@ -167,12 +185,12 @@ void interleave_expanded_complex_sme2_c32_impl(std::size_t src_cntg, std::size_t
 				static_cast<std::uint64_t>(remaining_floats));
 
 		if constexpr(Trans) {
-			expanded_complex_trans_columns(src_cntg, src, src_strd_step, first_m,
+			expanded_complex_trans_columns<Conj>(src_cntg, src, src_strd_step, first_m,
 				remaining_complex, dst, panel_offset, fp32_lanes, real_rows_per_panel, pg_lo,
 				pg_hi);
 		}
 		else {
-			expanded_complex_notrans_columns(src_cntg, src, src_cntg_step, first_m,
+			expanded_complex_notrans_columns<Conj>(src_cntg, src, src_cntg_step, first_m,
 				remaining_complex, dst, panel_offset, fp32_lanes, real_rows_per_panel, pg_lo,
 				pg_hi);
 		}
@@ -186,18 +204,18 @@ void interleave_expanded_complex_sme2_c32_impl(std::size_t src_cntg, std::size_t
 // Source dimensions and strides are in terms of complex elements.
 // Destination dimensions, offsets and strides are in terms of floats.
 // Full output panels must be allocated, but padding is not initialised.
-template<kernel_inttype CntgInterleave, typename SrcDataType, typename DstDataType>
+template<kernel_inttype CntgInterleave, bool Conj, typename SrcDataType, typename DstDataType>
 void interleave_expanded_complex_sme2_c32(std::size_t src_cntg, std::size_t src_strd,
 		const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
 		std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step) {
 
 	if (src_strd_step == 1) {
-		interleave_expanded_complex_sme2_c32_impl<CntgInterleave, false>(
+		interleave_expanded_complex_sme2_c32_impl<CntgInterleave, false, Conj>(
 			src_cntg, src_strd, src, src_cntg_step, std::size_t{1},
 			dst_cntg, dst_strd, dst, dst_strd_step);
 	}
 	else if (src_cntg_step == 1) {
-		interleave_expanded_complex_sme2_c32_impl<CntgInterleave, true>(
+		interleave_expanded_complex_sme2_c32_impl<CntgInterleave, true, Conj>(
 			src_cntg, src_strd, src, std::size_t{1}, src_strd_step,
 			dst_cntg, dst_strd, dst, dst_strd_step);
 	} else {
@@ -209,7 +227,12 @@ void interleave_expanded_complex_sme2_c32(std::size_t src_cntg, std::size_t src_
 
 // Explicitly tell the compiler to make a compiled version of
 // interleave_expanded_complex_sme2_c32 with CntgInterleave = 1 and required data types.
-template void interleave_expanded_complex_sme2_c32<1_ki, std::complex<float>, float>(
+template void interleave_expanded_complex_sme2_c32<1_ki, false, std::complex<float>, float>(
+		std::size_t, std::size_t, const std::complex<float>*,
+		std::size_t, std::size_t,
+		std::size_t, std::size_t, float*, std::size_t);
+
+template void interleave_expanded_complex_sme2_c32<1_ki, true, std::complex<float>, float>(
 		std::size_t, std::size_t, const std::complex<float>*,
 		std::size_t, std::size_t,
 		std::size_t, std::size_t, float*, std::size_t);
