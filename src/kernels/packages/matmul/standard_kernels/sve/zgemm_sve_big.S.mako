@@ -202,13 +202,16 @@ x_temp_4	.req	x25
 	mov	x_m_idx, xzr
 	#
 
-// check if beta is 0.0 and branch to correct loop.
-fcmp d_beta_re, #0.0
-bne .Lbgeneral_loop_m
+// Beta=0.0 and Beta=1.0 cases both require a zero imaginary part.
 fcmp d_beta_im, #0.0
 bne .Lbgeneral_loop_m
+fcmp d_beta_re, #0.0
+beq .Lbzero_loop_m
+fmov d4, #1.0
+fcmp d_beta_re, d4
+beq .Lbone_loop_m
 
-%for beta in ["zero", "general"]:
+%for beta in ["general", "one", "zero"]:
 <% L = ".Lb{}".format(beta) %>\
 
 	${L}_loop_m:	// loop over rows in A
@@ -385,55 +388,83 @@ bne .Lbgeneral_loop_m
 				// have to wait for the arithmetic instructions in another. However
 				// we have a limited number of registers, so an alternating
 				// series of registers is used to minimize this effect.
+		// Start each column's C loads before its FCMLAs to overlap load latency.
 		${L}_j0:
-			${L}_i0zj0:
 				madd	x_C_addr_0, x_ldc, x_n_idx, x_m_idx
 				add	x_C_addr_0, x_C, x_C_addr_0, lsl #4
+%if beta == "one":
+				ld1d	z_temp_0.d, p_C_i0/z, [x_C_addr_0]
+%elif beta == "general":
+				ld1d	z_C_i0zj0.d, p_C_i0/z, [x_C_addr_0]
+%endif
 
+				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
+				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
+%if beta == "one":
+				ld1d	z_temp_1.d, p_C_i1/z, [x_C_addr_1]
+%elif beta == "general":
+				ld1d	z_C_i1zj0.d, p_C_i1/z, [x_C_addr_1]
+%endif
+
+				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
+				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
+%if beta == "one":
+				ld1d	z_temp_2.d, p_C_i2/z, [x_C_addr_2]
+%elif beta == "general":
+				ld1d	z_C_i2zj0.d, p_C_i2/z, [x_C_addr_2]
+%endif
+
+				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
+				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
+%if beta == "one":
+				ld1d	z_temp_3.d, p_C_i3/z, [x_C_addr_3]
+%elif beta == "general":
+				ld1d	z_C_i3zj0.d, p_C_i3/z, [x_C_addr_3]
+%endif
+			${L}_i0zj0:
+
+%if beta != "one":
 				dup	z_temp_0.d, #0
+%endif
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj0.d, z_alpha.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj0.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i0zj0.d, p_C_i0/z, [x_C_addr_0]
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj0.d, z_beta.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj0.d, z_beta.d, #90
 %endif
 				st1d	z_temp_0.d, p_C_i0, [x_C_addr_0]
 			${L}_i1zj0:
-				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
-				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
 
+%if beta != "one":
 				dup	z_temp_1.d, #0
+%endif
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj0.d, z_alpha.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj0.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i1zj0.d, p_C_i1/z, [x_C_addr_1]
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj0.d, z_beta.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj0.d, z_beta.d, #90
 %endif
 				st1d	z_temp_1.d, p_C_i1, [x_C_addr_1]
 			${L}_i2zj0:
-				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
-				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
 
+%if beta != "one":
 				dup	z_temp_2.d, #0
+%endif
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj0.d, z_alpha.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj0.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i2zj0.d, p_C_i2/z, [x_C_addr_2]
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj0.d, z_beta.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj0.d, z_beta.d, #90
 %endif
 				st1d	z_temp_2.d, p_C_i2, [x_C_addr_2]
 			${L}_i3zj0:
-				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
-				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
 
+%if beta != "one":
 				dup	z_temp_3.d, #0
+%endif
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj0.d, z_alpha.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj0.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i3zj0.d, p_C_i3/z, [x_C_addr_3]
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj0.d, z_beta.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj0.d, z_beta.d, #90
 %endif
@@ -442,54 +473,81 @@ bne .Lbgeneral_loop_m
 			add	x_n_idx, x_n_idx, #1
 			cmp	x_n_idx, x_n
 			b.ge	${L}_row_end // skip if no columns remain
-			${L}_i0zj1:
 				madd	x_C_addr_0, x_ldc, x_n_idx, x_m_idx
 				add	x_C_addr_0, x_C, x_C_addr_0, lsl #4
+%if beta == "one":
+				ld1d	z_temp_0.d, p_C_i0/z, [x_C_addr_0]
+%elif beta == "general":
+				ld1d	z_C_i0zj1.d, p_C_i0/z, [x_C_addr_0]
+%endif
 
+				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
+				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
+%if beta == "one":
+				ld1d	z_temp_1.d, p_C_i1/z, [x_C_addr_1]
+%elif beta == "general":
+				ld1d	z_C_i1zj1.d, p_C_i1/z, [x_C_addr_1]
+%endif
+
+				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
+				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
+%if beta == "one":
+				ld1d	z_temp_2.d, p_C_i2/z, [x_C_addr_2]
+%elif beta == "general":
+				ld1d	z_C_i2zj1.d, p_C_i2/z, [x_C_addr_2]
+%endif
+
+				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
+				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
+%if beta == "one":
+				ld1d	z_temp_3.d, p_C_i3/z, [x_C_addr_3]
+%elif beta == "general":
+				ld1d	z_C_i3zj1.d, p_C_i3/z, [x_C_addr_3]
+%endif
+			${L}_i0zj1:
+
+%if beta != "one":
 				dup	z_temp_0.d, #0
+%endif
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj1.d, z_alpha.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj1.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i0zj1.d, p_C_i0/z, [x_C_addr_0]
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj1.d, z_beta.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj1.d, z_beta.d, #90
 %endif
 				st1d	z_temp_0.d, p_C_i0, [x_C_addr_0]
 			${L}_i1zj1:
-				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
-				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
 
+%if beta != "one":
 				dup	z_temp_1.d, #0
+%endif
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj1.d, z_alpha.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj1.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i1zj1.d, p_C_i1/z, [x_C_addr_1]
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj1.d, z_beta.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj1.d, z_beta.d, #90
 %endif
 				st1d	z_temp_1.d, p_C_i1, [x_C_addr_1]
 			${L}_i2zj1:
-				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
-				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
 
+%if beta != "one":
 				dup	z_temp_2.d, #0
+%endif
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj1.d, z_alpha.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj1.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i2zj1.d, p_C_i2/z, [x_C_addr_2]
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj1.d, z_beta.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj1.d, z_beta.d, #90
 %endif
 				st1d	z_temp_2.d, p_C_i2, [x_C_addr_2]
 			${L}_i3zj1:
-				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
-				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
 
+%if beta != "one":
 				dup	z_temp_3.d, #0
+%endif
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj1.d, z_alpha.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj1.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i3zj1.d, p_C_i3/z, [x_C_addr_3]
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj1.d, z_beta.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj1.d, z_beta.d, #90
 %endif
@@ -498,54 +556,81 @@ bne .Lbgeneral_loop_m
 			add	x_n_idx, x_n_idx, #1
 			cmp	x_n_idx, x_n
 			b.ge	${L}_row_end // skip if no columns remain
-			${L}_i0zj2:
 				madd	x_C_addr_0, x_ldc, x_n_idx, x_m_idx
 				add	x_C_addr_0, x_C, x_C_addr_0, lsl #4
+%if beta == "one":
+				ld1d	z_temp_0.d, p_C_i0/z, [x_C_addr_0]
+%elif beta == "general":
+				ld1d	z_C_i0zj2.d, p_C_i0/z, [x_C_addr_0]
+%endif
 
+				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
+				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
+%if beta == "one":
+				ld1d	z_temp_1.d, p_C_i1/z, [x_C_addr_1]
+%elif beta == "general":
+				ld1d	z_C_i1zj2.d, p_C_i1/z, [x_C_addr_1]
+%endif
+
+				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
+				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
+%if beta == "one":
+				ld1d	z_temp_2.d, p_C_i2/z, [x_C_addr_2]
+%elif beta == "general":
+				ld1d	z_C_i2zj2.d, p_C_i2/z, [x_C_addr_2]
+%endif
+
+				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
+				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
+%if beta == "one":
+				ld1d	z_temp_3.d, p_C_i3/z, [x_C_addr_3]
+%elif beta == "general":
+				ld1d	z_C_i3zj2.d, p_C_i3/z, [x_C_addr_3]
+%endif
+			${L}_i0zj2:
+
+%if beta != "one":
 				dup	z_temp_0.d, #0
+%endif
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj2.d, z_alpha.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj2.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i0zj2.d, p_C_i0/z, [x_C_addr_0]
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj2.d, z_beta.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj2.d, z_beta.d, #90
 %endif
 				st1d	z_temp_0.d, p_C_i0, [x_C_addr_0]
 			${L}_i1zj2:
-				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
-				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
 
+%if beta != "one":
 				dup	z_temp_1.d, #0
+%endif
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj2.d, z_alpha.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj2.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i1zj2.d, p_C_i1/z, [x_C_addr_1]
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj2.d, z_beta.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj2.d, z_beta.d, #90
 %endif
 				st1d	z_temp_1.d, p_C_i1, [x_C_addr_1]
 			${L}_i2zj2:
-				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
-				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
 
+%if beta != "one":
 				dup	z_temp_2.d, #0
+%endif
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj2.d, z_alpha.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj2.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i2zj2.d, p_C_i2/z, [x_C_addr_2]
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj2.d, z_beta.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj2.d, z_beta.d, #90
 %endif
 				st1d	z_temp_2.d, p_C_i2, [x_C_addr_2]
 			${L}_i3zj2:
-				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
-				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
 
+%if beta != "one":
 				dup	z_temp_3.d, #0
+%endif
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj2.d, z_alpha.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj2.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i3zj2.d, p_C_i3/z, [x_C_addr_3]
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj2.d, z_beta.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj2.d, z_beta.d, #90
 %endif
@@ -554,54 +639,81 @@ bne .Lbgeneral_loop_m
 			add	x_n_idx, x_n_idx, #1
 			cmp	x_n_idx, x_n
 			b.ge	${L}_row_end // skip if no columns remain
-			${L}_i0zj3:
 				madd	x_C_addr_0, x_ldc, x_n_idx, x_m_idx
 				add	x_C_addr_0, x_C, x_C_addr_0, lsl #4
+%if beta == "one":
+				ld1d	z_temp_0.d, p_C_i0/z, [x_C_addr_0]
+%elif beta == "general":
+				ld1d	z_C_i0zj3.d, p_C_i0/z, [x_C_addr_0]
+%endif
 
+				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
+				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
+%if beta == "one":
+				ld1d	z_temp_1.d, p_C_i1/z, [x_C_addr_1]
+%elif beta == "general":
+				ld1d	z_C_i1zj3.d, p_C_i1/z, [x_C_addr_1]
+%endif
+
+				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
+				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
+%if beta == "one":
+				ld1d	z_temp_2.d, p_C_i2/z, [x_C_addr_2]
+%elif beta == "general":
+				ld1d	z_C_i2zj3.d, p_C_i2/z, [x_C_addr_2]
+%endif
+
+				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
+				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
+%if beta == "one":
+				ld1d	z_temp_3.d, p_C_i3/z, [x_C_addr_3]
+%elif beta == "general":
+				ld1d	z_C_i3zj3.d, p_C_i3/z, [x_C_addr_3]
+%endif
+			${L}_i0zj3:
+
+%if beta != "one":
 				dup	z_temp_0.d, #0
+%endif
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj3.d, z_alpha.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj3.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i0zj3.d, p_C_i0/z, [x_C_addr_0]
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj3.d, z_beta.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj3.d, z_beta.d, #90
 %endif
 				st1d	z_temp_0.d, p_C_i0, [x_C_addr_0]
 			${L}_i1zj3:
-				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
-				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
 
+%if beta != "one":
 				dup	z_temp_1.d, #0
+%endif
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj3.d, z_alpha.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj3.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i1zj3.d, p_C_i1/z, [x_C_addr_1]
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj3.d, z_beta.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj3.d, z_beta.d, #90
 %endif
 				st1d	z_temp_1.d, p_C_i1, [x_C_addr_1]
 			${L}_i2zj3:
-				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
-				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
 
+%if beta != "one":
 				dup	z_temp_2.d, #0
+%endif
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj3.d, z_alpha.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj3.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i2zj3.d, p_C_i2/z, [x_C_addr_2]
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj3.d, z_beta.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj3.d, z_beta.d, #90
 %endif
 				st1d	z_temp_2.d, p_C_i2, [x_C_addr_2]
 			${L}_i3zj3:
-				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
-				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
 
+%if beta != "one":
 				dup	z_temp_3.d, #0
+%endif
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj3.d, z_alpha.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj3.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i3zj3.d, p_C_i3/z, [x_C_addr_3]
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj3.d, z_beta.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj3.d, z_beta.d, #90
 %endif
@@ -610,54 +722,81 @@ bne .Lbgeneral_loop_m
 			add	x_n_idx, x_n_idx, #1
 			cmp	x_n_idx, x_n
 			b.ge	${L}_row_end // skip if no columns remain
-			${L}_i0zj4:
 				madd	x_C_addr_0, x_ldc, x_n_idx, x_m_idx
 				add	x_C_addr_0, x_C, x_C_addr_0, lsl #4
+%if beta == "one":
+				ld1d	z_temp_0.d, p_C_i0/z, [x_C_addr_0]
+%elif beta == "general":
+				ld1d	z_C_i0zj4.d, p_C_i0/z, [x_C_addr_0]
+%endif
 
+				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
+				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
+%if beta == "one":
+				ld1d	z_temp_1.d, p_C_i1/z, [x_C_addr_1]
+%elif beta == "general":
+				ld1d	z_C_i1zj4.d, p_C_i1/z, [x_C_addr_1]
+%endif
+
+				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
+				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
+%if beta == "one":
+				ld1d	z_temp_2.d, p_C_i2/z, [x_C_addr_2]
+%elif beta == "general":
+				ld1d	z_C_i2zj4.d, p_C_i2/z, [x_C_addr_2]
+%endif
+
+				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
+				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
+%if beta == "one":
+				ld1d	z_temp_3.d, p_C_i3/z, [x_C_addr_3]
+%elif beta == "general":
+				ld1d	z_C_i3zj4.d, p_C_i3/z, [x_C_addr_3]
+%endif
+			${L}_i0zj4:
+
+%if beta != "one":
 				dup	z_temp_0.d, #0
+%endif
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj4.d, z_alpha.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_AB_i0zj4.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i0zj4.d, p_C_i0/z, [x_C_addr_0]
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj4.d, z_beta.d, #0
 				fcmla	z_temp_0.d, p_all/m, z_C_i0zj4.d, z_beta.d, #90
 %endif
 				st1d	z_temp_0.d, p_C_i0, [x_C_addr_0]
 			${L}_i1zj4:
-				madd	x_C_addr_1, x_ldc, x_n_idx, x_temp_0
-				add	x_C_addr_1, x_C, x_C_addr_1, lsl #4
 
+%if beta != "one":
 				dup	z_temp_1.d, #0
+%endif
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj4.d, z_alpha.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_AB_i1zj4.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i1zj4.d, p_C_i1/z, [x_C_addr_1]
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj4.d, z_beta.d, #0
 				fcmla	z_temp_1.d, p_all/m, z_C_i1zj4.d, z_beta.d, #90
 %endif
 				st1d	z_temp_1.d, p_C_i1, [x_C_addr_1]
 			${L}_i2zj4:
-				madd	x_C_addr_2, x_ldc, x_n_idx, x_temp_1
-				add	x_C_addr_2, x_C, x_C_addr_2, lsl #4
 
+%if beta != "one":
 				dup	z_temp_2.d, #0
+%endif
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj4.d, z_alpha.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_AB_i2zj4.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i2zj4.d, p_C_i2/z, [x_C_addr_2]
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj4.d, z_beta.d, #0
 				fcmla	z_temp_2.d, p_all/m, z_C_i2zj4.d, z_beta.d, #90
 %endif
 				st1d	z_temp_2.d, p_C_i2, [x_C_addr_2]
 			${L}_i3zj4:
-				madd	x_C_addr_3, x_ldc, x_n_idx, x_temp_2
-				add	x_C_addr_3, x_C, x_C_addr_3, lsl #4
 
+%if beta != "one":
 				dup	z_temp_3.d, #0
+%endif
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj4.d, z_alpha.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_AB_i3zj4.d, z_alpha.d, #90
 %if beta == "general":
-				ld1d	z_C_i3zj4.d, p_C_i3/z, [x_C_addr_3]
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj4.d, z_beta.d, #0
 				fcmla	z_temp_3.d, p_all/m, z_C_i3zj4.d, z_beta.d, #90
 %endif
