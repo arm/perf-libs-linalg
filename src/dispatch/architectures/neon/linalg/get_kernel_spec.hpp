@@ -491,7 +491,7 @@ struct unary_interleave {
 	}
 
 	PERFLIBS_LINALG_INLINE
-	auto split_factor() const { return interleave_kernel_spec.split_factor; }
+	auto split_factor() const { return interleave_kernel_spec.split_factor(); }
 }; //struct unary_interleave
 
 template<typename InterleaveKernelSpec>
@@ -542,10 +542,10 @@ struct ternary_interleave {
 
 	PERFLIBS_LINALG_INLINE
 	auto split_factor() const {
-		PERFLIBS_ASSERT(physical_interleave_kernel_spec.split_factor == virtual_interleave_kernel_spec.split_factor
-		          && physical_interleave_kernel_spec.split_factor == general_interleave_kernel_spec.split_factor);
+		PERFLIBS_ASSERT(physical_interleave_kernel_spec.split_factor() == virtual_interleave_kernel_spec.split_factor()
+		          && physical_interleave_kernel_spec.split_factor() == general_interleave_kernel_spec.split_factor());
 
-		return physical_interleave_kernel_spec.split_factor;
+		return physical_interleave_kernel_spec.split_factor();
 	}
 }; //struct ternary_interleave
 

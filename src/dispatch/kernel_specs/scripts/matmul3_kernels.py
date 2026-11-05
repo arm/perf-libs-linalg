@@ -26,7 +26,7 @@ class MatrixInterleaveSpec:
 	datatype: str
 	cntg_interleave: InterleaveValue
 	strd_interleave: InterleaveValue
-	split_factor: int
+	split_factor: InterleaveValue
 	strd_unroll: int
 	strd_interleave_step: int
 	cntg_interleave_step: int
@@ -41,11 +41,15 @@ class MatrixInterleaveSpec:
 	def to_cpp_spec(self, extension: str):
 		cntg_interleave = self.get_interleave(self.cntg_interleave, extension)
 		strd_interleave = self.get_interleave(self.strd_interleave, extension)
+		if isinstance(self.split_factor, int):
+			split_factor = f"{self.split_factor}_ki"
+		else:
+			split_factor = self.get_interleave(self.split_factor, extension)
 		return (
 			f"matrix_interleave_spec<{self.datatype}> {{ "
 			f"{cntg_interleave}, {strd_interleave}, "
 			f"{self.cntg_interleave_step}_ki, {self.strd_interleave_step}_ki, "
-			f"{self.split_factor}_ki, {self.strd_unroll}_ki, packing_format::{self.packed_format} }}"
+			f"{split_factor}, {self.strd_unroll}_ki, packing_format::{self.packed_format} }}"
 		)
 
 @dataclass

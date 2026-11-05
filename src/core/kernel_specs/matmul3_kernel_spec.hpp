@@ -64,7 +64,7 @@ struct matrix_interleave_spec {
 	decltype(&intval<0>) strd_interleave;
 	kernel_inttype       cntg_interleave_step;
 	kernel_inttype       strd_interleave_step;
-	kernel_inttype       split_factor;
+	vector_length_value  split_factor;
 	kernel_inttype       strd_unroll;
 	packing_format       packed_format = packing_format::interleaved;
 };

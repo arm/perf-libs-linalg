@@ -57,7 +57,7 @@ class InterleaveKernelSpec:
     cntg_interleave: InterleaveValue = 1
     cntg_interleave_step: int = 1
     strd_interleave_step: int = 1
-    split_factor: int = 0
+    split_factor: InterleaveValue = 0
     vector_size_bits: int = 0
     matrix_req: str = "matrix_requirement::cntg_one"
     kernel: str = "nullptr"
@@ -77,7 +77,6 @@ class InterleaveKernelSpec:
     def matches_shape(self, data_type: str, requirement: dict[str, object]) -> bool:
         if (
             requirement["datatype"] != data_type
-            or self.split_factor != requirement["split_factor"]
             or self.packed_format != requirement.get("packed_format", "interleaved")
         ):
             return False
@@ -99,6 +98,8 @@ class InterleaveKernelSpec:
                 == cntg_interleave
                 and resolve_interleave(self.strd_interleave, data_type, candidate_bits)
                 == strd_interleave
+                and resolve_interleave(self.split_factor, data_type, candidate_bits)
+                == resolve_interleave(requirement["split_factor"], data_type, vector_length_bits)
             ):
                 return True
 
@@ -124,7 +125,7 @@ class InterleaveKernelSpec:
             self.interleave_cpp(self.strd_interleave, arguments[2]),
             f"{self.cntg_interleave_step}_ki",
             f"{self.strd_interleave_step}_ki",
-            f"{self.split_factor}_ki",
+            self.interleave_cpp(self.split_factor, arguments[2]),
             f"{self.vector_size_bits}_ki",
             self.matrix_req,
             kernel,

@@ -217,7 +217,7 @@ struct interleave_kernel_spec {
 	vector_length_value                            strd_interleave;             // renamed from 'interleave'
 	kernel_inttype                                 cntg_interleave_step = 1;
 	kernel_inttype                                 strd_interleave_step = 1;
-	kernel_inttype                                 split_factor;
+	vector_length_value                            split_factor;
 
 	/*
 	 * This is a strong requirement, i.e. 512 means it can only run on a 512 machine
@@ -277,7 +277,7 @@ auto find_interleave_spec(const InterleaveKernelSpecsType& specs, const SrcMatri
 			   &&  spec.strd_interleave() == dst_mat_spec.strd_interleave()
 			   && ( spec.cntg_interleave() == 1 || spec.cntg_interleave_step == dst_mat_spec.cntg_interleave_step )
 			   && ( spec.strd_interleave() == 1 || spec.strd_interleave_step == dst_mat_spec.strd_interleave_step )
-			   &&  spec.split_factor    == dst_mat_spec.split_factor
+			   &&  spec.split_factor()    == dst_mat_spec.split_factor()
 			   &&  ( spec.matrix_req == matrix_requirement::any || spec.matrix_req == matrix_req )
 			   &&  matches_vector_size(spec, pctx);
 		}
