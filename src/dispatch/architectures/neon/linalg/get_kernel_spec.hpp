@@ -7,6 +7,7 @@
 #define PERFLIBS_LINALG_ARCHITECTURES_NEON_GET_KERNEL_SPEC_HPP
 
 #include "matrix/interleaved_tile_matrix_base.hpp"
+#include "matrix/packed_complex_matrix.hpp"
 
 #include "spec/routine_specs.hpp"
 #include "spec/problem_context.hpp"
@@ -613,6 +614,76 @@ struct split_complex_format : basic_interleave_format<KernelInvoker> {
 	}
 }; //struct split_complex_format
 
+template<typename KernelInvoker>
+struct expanded_complex_format : basic_interleave_format<KernelInvoker> {
+	PERFLIBS_LINALG_INLINE
+	kernel_inttype elements_required(kernel_inttype max_cntg, kernel_inttype max_strd) const {
+		return 2 * basic_interleave_format<KernelInvoker>::elements_required(max_cntg, max_strd);
+	}
+
+	PERFLIBS_LINALG_INLINE
+	kernel_inttype bytes_required(kernel_inttype max_cntg, kernel_inttype max_strd) const {
+		return this->elements_required(max_cntg, max_strd)
+			* sizeof(typename expanded_complex_format::dst_data_type);
+	}
+
+	template<typename SrcMatrixType, typename DstDataType>
+	PERFLIBS_LINALG_INLINE
+	expanded_complex_matrix<DstDataType> make_packed(const SrcMatrixType& src, DstDataType *dst_buffer) const {
+		const kernel_inttype cntg_exten = iround(src.cntg(), this->gemm_cntg_unroll_factor);
+		const kernel_inttype interleave = this->strd_interleave();
+		const kernel_inttype strd_step = 2 * cntg_exten * interleave;
+
+		return { dst_buffer, interleave, cntg_exten, src.strd(), strd_step};
+	}
+}; //struct expanded_complex_format
+
+template<typename KernelInvoker>
+struct packed_complex_format : basic_interleave_format<KernelInvoker> {
+	// Complex kernels can require different packing formats.
+	// Select the view at runtime using the chosen compute kernel's packing requirements.
+	packing_format packed_format;
+
+	template<typename SrcMatrixType, typename DstMatrixType>
+	PERFLIBS_LINALG_INLINE
+	void pack(const SrcMatrixType& src, const DstMatrixType& dst) const {
+		// Select the concrete destination view once per packing call.
+		// Element access then uses that view's reference type throughout.
+		dst.visit([&](const auto& packed) {
+			KernelInvoker::pack(src, packed);
+		});
+	}
+
+	PERFLIBS_LINALG_INLINE
+	kernel_inttype elements_required(kernel_inttype max_cntg, kernel_inttype max_strd) const {
+		const kernel_inttype expansion = packed_format == packing_format::expanded_complex ? 2 : 1;
+		return expansion *
+			basic_interleave_format<KernelInvoker>::elements_required(max_cntg, max_strd);
+	}
+
+	PERFLIBS_LINALG_INLINE
+	kernel_inttype bytes_required(kernel_inttype max_cntg, kernel_inttype max_strd) const {
+		return this->elements_required(max_cntg, max_strd) *
+			sizeof(typename KernelInvoker::dst_data_type);
+	}
+
+	template<typename SrcMatrixType, typename DstDataType>
+	PERFLIBS_LINALG_INLINE
+	packed_complex_matrix<DstDataType> make_packed(const SrcMatrixType& src, DstDataType *buffer) const {
+		const auto& base = static_cast<const basic_interleave_format<KernelInvoker>&>(*this);
+		switch(packed_format) {
+			case packing_format::split_complex:
+				return { split_complex_format<KernelInvoker> { base }.make_packed(src, buffer) };
+			case packing_format::expanded_complex:
+				return { expanded_complex_format<KernelInvoker> { base }.make_packed(src, buffer) };
+			case packing_format::interleaved:
+				return { interleave_format<KernelInvoker> { base }.make_packed(src, buffer) };
+		}
+		PERFLIBS_ASSERT(false, "unsupported complex packing format");
+		return { interleave_format<KernelInvoker> { base }.make_packed(src, buffer) };
+	}
+}; //struct packed_complex_format
+
 template<typename InterleaveObject>
 struct convert : InterleaveObject {
 
@@ -644,10 +715,14 @@ auto get_interleave_kernel(const SrcMatrixType& src, const DstMatrixSpec& dst_ma
 template<typename InterleaveObject, typename DstDataType, typename GemmKernelSpec>
 auto get_format_object(InterleaveObject&& object, const matrix_interleave_spec<DstDataType>& dst_matrix_spec, const GemmKernelSpec& interleave_matmul_kernel_spec) {
 	if constexpr(is_complex_v<DstDataType>) {
-		return split_complex_format<InterleaveObject> {
-			std::forward<InterleaveObject>( object ),
-			interleave_matmul_kernel_spec.cntg_unroll,
-			dst_matrix_spec.strd_unroll
+		// Complex kernels may require split or expanded packing, which are not selected based on
+		// data type alone.
+		return packed_complex_format<InterleaveObject> {
+			{
+				std::forward<InterleaveObject>(object),
+				interleave_matmul_kernel_spec.cntg_unroll,
+				dst_matrix_spec.strd_unroll
+			}, dst_matrix_spec.packed_format
 		};
 	}
 	else  {
