@@ -30,9 +30,15 @@ using interleave_kernel_legacy_f = void (
 template<typename SrcDataType, typename DstDataType>
 using interleave_kernel_f = void (
 	std::size_t src_cntg, std::size_t src_strd, const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
-	std::size_t dst_cntg, std::size_t dst_strd,       DstDataType *dst, std::size_t dst_cntg_step,
+	std::size_t dst_cntg, std::size_t dst_strd,       DstDataType *dst, std::size_t dst_strd_step,
 	kernel_inttype src_submat_cntg, kernel_inttype src_submat_strd);
 
+// Packing interface for packing kernels which include multiplying by alpha.
+template<typename SrcDataType, typename DstDataType>
+using scaled_interleave_kernel_f = void (
+	std::size_t src_cntg, std::size_t src_strd, const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
+	std::size_t dst_cntg, std::size_t dst_strd,       DstDataType *dst, std::size_t dst_strd_step,
+	kernel_inttype src_submat_cntg, kernel_inttype src_submat_strd, SrcDataType alpha);
 
 } // namespace perflibs::linalg
 
@@ -228,6 +234,7 @@ struct interleave_kernel_spec {
 	interleave_kernel_f<SrcDataType, DstDataType> *kernel;
 	packing_format                                 packed_format = packing_format::interleaved;
 	extensions                                     required_extension = extensions::neon;
+	scaled_interleave_kernel_f<SrcDataType, DstDataType> *scaled_kernel = nullptr;
 };
 
 template<kernel_inttype Flags, typename SrcDataType, typename DstDataType>

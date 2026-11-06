@@ -64,6 +64,7 @@ class InterleaveKernelSpec:
     implementation: str | None = None
     extensions: str = "neon"
     packed_format: str = "interleaved"
+    scaled_kernel: str = "nullptr"
 
     def implementation_function(self) -> str:
         return {
@@ -119,6 +120,9 @@ class InterleaveKernelSpec:
                 f"{self.strd_interleave}, {', '.join(arguments)}>"
             )
         kernel = kernel if kernel == "nullptr" else f"&{kernel}"
+        scaled_kernel = self.scaled_kernel
+        if scaled_kernel != "nullptr":
+            scaled_kernel = f"&{scaled_kernel}"
 
         values = (
             self.interleave_cpp(self.cntg_interleave, arguments[2]),
@@ -131,8 +135,14 @@ class InterleaveKernelSpec:
             kernel,
             f"packing_format::{self.packed_format}",
             f"extensions::{self.extensions}",
+            scaled_kernel,
         )
-        return f"    interleave_kernel_spec {{ {', '.join(values)} }},"
+        src_data_type = arguments[1]
+        dst_data_type = arguments[2]
+        return (
+            f"    interleave_kernel_spec<{src_data_type}, {dst_data_type}> "
+            f"{{ {', '.join(values)} }},"
+        )
 
     def fallback_instantiation(self, arguments: tuple[str, ...]) -> str:
         src_data_type = arguments[1]
