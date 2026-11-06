@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Add build support for Android.
 - Add detection for Arm AGI CPU and Neoverse N4.
 - Add `problem_context_bench` for benchmarking individual strategies.
+- Add `bench_public_api` for benchmarking the routines exposed by the library's public API.
 - Support runtime tuning overrides through JSON.
 - Add optional AddressSanitizer builds.
 - Add `LINALG_REQUEST_MAX_THREADS` to always request the current maximum OpenMP team size.

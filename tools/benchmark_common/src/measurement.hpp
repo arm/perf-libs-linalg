@@ -13,15 +13,17 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <type_traits>
 
 namespace perflibs::linalg {
 
 struct measurement_settings {
 	std::int64_t pre_runs; // Individual warm-up calls, excluded from statistics.
-	std::int64_t nruns; // Number of measured batches to collect.
+	std::optional<std::int64_t> nruns; // Number of measured batches to collect; absent means no count limit.
 	std::int64_t niters; // Requested calls per measured batch.
 	double time_limit_secs; // Budget for timed batches, including preparation; zero means unlimited.
+	std::optional<double> target_secs; // Target for total timed batches; absent means no time target.
 };
 
 struct measurement_result {
@@ -53,7 +55,7 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 
 	typename Clock::duration total_measurement_time {};
 
-	for(; result.success && !result.out_of_time && num_measurements != settings.nruns;) {
+	for(; result.success && !result.out_of_time && (!settings.nruns || num_measurements != *settings.nruns);) {
 		std::int64_t executed_iters = 0;
 		// TODO: Exclude preparation timing from total_measurement_time
 		const auto iter_start = Clock::now();
@@ -68,10 +70,11 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 		// Budget only the timed measurements; exclude bookkeeping between them.
 		// Keep the clock's native units to avoid rounding each measurement to seconds.
 		total_measurement_time += elapsed;
+		const auto total_secs = std::chrono::duration<double>(total_measurement_time).count();
 		// Check if we have time_limit_secs setting activated.
 		// If so, check between measurements and discard the measurement that exceeds the budget.
 		// This cannot interrupt an invocation that is still running.
-		if(settings.time_limit_secs > 0 && std::chrono::duration<double>(total_measurement_time).count() > settings.time_limit_secs) {
+		if(settings.time_limit_secs > 0 && total_secs > settings.time_limit_secs) {
 			result.out_of_time = true;
 			break;
 		}
@@ -93,6 +96,8 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 		// Each accepted batch contributes one average, regardless of its call count.
 		result.time = statistics::sample_normal_incremental(result.time, time_per_iter);
 		++num_measurements;
+		// Keep the batch that reaches the target and finish without reporting a timeout.
+		if(settings.target_secs && total_secs >= *settings.target_secs) { break; }
 	}
 	return result;
 }

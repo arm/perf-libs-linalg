@@ -1,0 +1,16 @@
+{
+  "routine": "dgemm",
+  "transa": "N",
+  "transb": "T",
+  "m": 128,
+  "n": 96,
+  "k": 64,
+  "alpha": 1,
+  "beta": 0,
+  "lda": 128,
+  "ldb": 96,
+  "ldc": 128,
+  "pre_runs": 1,
+  "nruns": 5,
+  "niters": 10
+}
