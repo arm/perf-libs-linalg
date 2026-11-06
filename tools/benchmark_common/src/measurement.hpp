@@ -19,7 +19,7 @@ struct measurement_settings {
 	std::int64_t pre_runs; // Individual warm-up calls, excluded from statistics.
 	std::int64_t nruns; // Number of measured batches to collect.
 	std::int64_t niters; // Requested calls per measured batch.
-	double target_secs; // Measurement-loop budget in seconds; zero means unlimited.
+	double target_secs; // Budget for timed batches, including preparation; zero means unlimited.
 };
 
 struct measurement_result {
@@ -36,47 +36,57 @@ struct measurement_result {
 template<typename Clock = std::chrono::steady_clock, typename Prepare, typename Invoke>
 measurement_result measure(const measurement_settings& settings, const Prepare& prepare, const Invoke& invoke) {
 	measurement_result result;
-	// Warm-up calls are outside both the statistics and the measurement-loop budget.
-	for(std::int64_t i = 0; i != settings.pre_runs; ++i) {
+	// Warm-up calls are outside both the statistics and the measurement budget.
+	// If the invocation fails then we cannot obtain performance from this case.
+	for(std::int64_t i = 0; result.success && i != settings.pre_runs; ++i) {
 		prepare();
 		result.success &= invoke();
 	}
+	if(!result.success) { return result; }
 
 	std::int64_t num_measurements = 0;
 	constexpr auto max_niters = std::numeric_limits<std::int64_t>::max();
-	// effective_niters != settings.niters because it might get adjusted later on.
-	auto effective_niters = std::max<std::int64_t>(1, settings.niters);
+	// adapted_niters != settings.niters because it might get adjusted later on.
+	auto adapted_niters = std::max<std::int64_t>(1, settings.niters);
 
-	const auto runs_start = Clock::now();
+	typename Clock::duration total_measurement_time {};
 
 	for(; result.success && !result.out_of_time && num_measurements != settings.nruns;) {
-		std::int64_t i = 0;
+		std::int64_t executed_iters = 0;
 		// TODO: Exclude preparation timing from total_measurement_time
 		const auto iter_start = Clock::now();
-		for(; result.success && i != effective_niters; ++i) {
+		// Need to pay attention to failed invocations for the case where pre_runs==0
+		for(; result.success && executed_iters != adapted_niters; ++executed_iters) {
 			prepare();
 			result.success &= invoke();
 		}
 		const auto iter_end = Clock::now();
-		const auto elapsed = std::chrono::duration<double>(iter_end - iter_start).count();
-		// Check between batches and discard the batch that exceeds the budget.
+
+		const auto elapsed = iter_end - iter_start;
+		// Budget only the timed measurements; exclude bookkeeping between them.
+		// Keep the clock's native units to avoid rounding each measurement to seconds.
+		total_measurement_time += elapsed;
+		// Check if we have target_secs setting activated.
+		// If so, check between measurements and discard the measurement that exceeds the budget.
 		// This cannot interrupt an invocation that is still running.
-		if(settings.target_secs > 0 && std::chrono::duration<double>(iter_end - runs_start).count() > settings.target_secs) {
+		if(settings.target_secs > 0 && std::chrono::duration<double>(total_measurement_time).count() > settings.target_secs) {
 			result.out_of_time = true;
 			break;
 		}
+		// Discard a failed measurement before updating statistics or retrying.
+		if(!result.success) { break; }
 		// In case the operations happen very fast, we need to increase the number
 		// of iterations. We do this by doubling this number (making sure we don't
 		// overflow this value).
-		const auto time_per_iter = elapsed / i;
-		if(time_per_iter <= 0) {
-			if(effective_niters > max_niters / 2) {
+		if(elapsed <= Clock::duration::zero()) {
+			if(adapted_niters > max_niters / 2) {
 				result.success = false;
 				break;
 			}
-			effective_niters *= 2;
+			adapted_niters *= 2;
 			continue;
 		}
+		const auto time_per_iter = std::chrono::duration<double>(elapsed).count() / executed_iters;
 		result.min_time = std::min(result.min_time, time_per_iter);
 		// Each accepted batch contributes one average, regardless of its call count.
 		result.time = statistics::sample_normal_incremental(result.time, time_per_iter);
