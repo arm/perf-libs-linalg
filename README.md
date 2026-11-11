@@ -74,7 +74,21 @@ This runs the Netlib BLAS and CBLAS test suites. With
 cmake --install build --prefix /path/to/install
 ```
 
-This installs the built `pl_linalg` library, its public headers, and license notices.
+This installs the built `pl_linalg` library, its public headers, pkg-config file
+and license notes.
+
+To use the installed metadata, install `pkg-config`, and configure its search path.
+In the example below, replace `lib` with the configured `CMAKE_INSTALL_LIBDIR` value
+if it is different.
+
+```sh
+export PKG_CONFIG_PATH="</path/to/install>/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pkg-config --cflags --libs perf-libs-linalg
+```
+
+When linking statically, add `--static` to the `pkg-config` command to include additional link dependencies.
+Use the returned flags when compiling and linking your application.
+Runtime discovery for shared perf-libs-linalg must be handled by the consumer application.
 
 ## Source Layout
 

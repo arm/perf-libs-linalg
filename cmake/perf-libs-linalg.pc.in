@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: MIT OR (Apache-2.0 WITH LLVM-exception)
+
+prefix=${pcfiledir}/@PLL_PC_PREFIX_RELATIVE@
+libdir=${prefix}/@PLL_PC_LIBDIR@
+includedir=${prefix}/@PLL_PC_INCLUDEDIR@
+
+integer_model=@LINALG_INTEGER_MODEL@
+threading_model=@LINALG_THREADING_MODEL@
+
+Name: perf-libs-linalg
+Description: AArch64 BLAS and CBLAS implementation
+Version: @PROJECT_VERSION@
+Libs: @PLL_PC_LINK_FLAGS@ @PLL_PC_OPENMP_FLAGS@ -L${libdir} -lpl_linalg
+Libs.private: @PLL_PC_PRIVATE_LIBS@
+Cflags: -I${includedir} @PLL_PC_ABI_CFLAGS@

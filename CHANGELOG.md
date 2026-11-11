@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Support runtime tuning overrides through JSON.
 - Add optional AddressSanitizer builds.
 - Add `LINALG_REQUEST_MAX_THREADS` to always request the current maximum OpenMP team size.
+- Add pkg-config file generation.
 
 ### Performance
 
