@@ -8,6 +8,8 @@
 
 #include "framework/linalg_util.hpp"
 #include "framework/gemv_fallback_kernels.hpp"
+#include "framework/parallel.hpp"
+#include "framework/vector_length.hpp"
 
 #include "detect/os.hpp"
 #include "perflibs_assert.hpp"
@@ -15,6 +17,8 @@
 #include "perflibs_util.hpp"
 
 #include "detect/cpu_info.hpp" //features.neon_bf16
+
+#include <limits>
 
 namespace perflibs::linalg {
 /**
@@ -74,6 +78,7 @@ extern "C" {
 	perflibs::linalg::gemv_kernel_t<r32, r32, r32, r32> sgemv_t_sve_kernel;
 	perflibs::linalg::gemv_new_kernel_t<r32, r32, r32, r32> sgemv_t_sve_3col_kernel;
 	perflibs::linalg::gemv_kernel_t<r32, r32, r32, r32> sgemv_n_sve_kernel;
+	perflibs::linalg::gemv_new_kernel_t<r32, r32, r32, r32> sgemv_n_sve_3col_kernel;
 	perflibs::linalg::gemv_kernel_t<r64, r64, r64, r64> dgemv_t_sve_kernel;
 	perflibs::linalg::gemv_kernel_t<r64, r64, r64, r64> dgemv_n_sve_kernel;
 	perflibs::linalg::gemv_kernel_t<c32, c32, c32, c32> cgemv_c_sve_kernel;
@@ -212,6 +217,9 @@ constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_c_neon_spec {
 ///SVE
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_spec {
 	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_sve_kernel>, 14, true, value_support::one
+};
+constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_3col_spec {
+	&sgemv_n_sve_3col_kernel, 16, true, value_support::one
 };
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_t_sve_spec {
 	&gemv_shim<true, r32, r32, r32, r32, sgemv_t_sve_kernel>, 14, false, value_support::all
@@ -432,6 +440,48 @@ auto get_gemv_neon_kernel(const ProblemContext& pctx, kernel_inttype max_threads
 }
 
 PERFLIBS_LINALG_INLINE
+bool prefer_sgemv_n_sve_3col(kernel_inttype output_count, kernel_inttype reduction_len,
+                           kernel_inttype lda, kernel_inttype max_threads) {
+	// Allow padded matrices for small outputs.
+	if (output_count <= 96) {
+		return true;
+	}
+	// Exclude padded matrices.
+	if (lda != output_count) {
+		return false;
+	}
+	// Allow all sizes of serial problems.
+	if (max_threads == 1) {
+		return true;
+	}
+	// Shape-based C3 selections for multithreaded problems.
+	if (reduction_len <= 128 ||
+	    (output_count <= 6144 && reduction_len <= 256) ||
+	    (output_count <= 3072 && reduction_len <= 4096)) {
+		return true;
+	}
+
+	// For remaining cases, select C3 when the largest worker output
+	// fits within the empirical limit of 16 SVE vectors.
+	const auto selection_limit_outputs = vl<extensions::sve, r32, 16>();
+
+	constexpr auto output_grain = sgemv_n_sve_3col_spec.num_cols;
+
+	// The splitter rounds the output count up to the output grain.
+	if (output_count >
+	    std::numeric_limits<kernel_inttype>::max() - output_grain) {
+		return false;
+	}
+
+	const auto split =
+		make_parallel_split(output_count, output_grain, max_threads);
+
+	// Extra groups go to the first workers, so worker zero is largest.
+	const auto largest_worker_output = work_distribution(0, split).second;
+	return largest_worker_output <= selection_limit_outputs;
+}
+
+PERFLIBS_LINALG_INLINE
 bool prefer_sgemv_t_sve_3col(kernel_inttype reduction_len, kernel_inttype output_count,
                              kernel_inttype lda, kernel_inttype incy) {
 	// Exclude short and long reductions.
@@ -478,6 +528,10 @@ get_gemv_sve_kernel(const ProblemContext& pctx, kernel_inttype max_threads) {
 				return sgemv_t_sve_spec;
 			}
 			else {
+				if (prefer_sgemv_n_sve_3col(pctx.a.strd(), pctx.a.cntg(),
+				                            pctx.a.cntg_step(), max_threads)) {
+					return sgemv_n_sve_3col_spec;
+				}
 				return sgemv_n_sve_spec;
 			}
 		}
