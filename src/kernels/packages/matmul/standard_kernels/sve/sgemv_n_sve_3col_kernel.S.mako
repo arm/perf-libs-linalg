@@ -8,7 +8,7 @@
 ## The final zero, one or two columns are handled individually.
 ##
 ## Native GEMV ABI; unit A-output, X and Y strides.
-## X and Y are already alpha- and beta-scaled by the driver.
+## X is already alpha-scaled. Apply beta when initializing Y.
 ## Keep Y in registers when it fits; otherwise stream two output vectors at a time.
 
 <%
@@ -39,6 +39,9 @@ REMAINING      .req x14
 ISCRATCH       .req x15
 SECOND_ROW     .req x15
 
+BETA           .req s1
+// X_REG_1 aliases BETA, so preserve beta before loading X.
+BETA_REG       .req z7
 Y_REG          .req z6
 SECOND_Y_REG   .req z16
 ALL_PRED       .req p0
@@ -92,8 +95,44 @@ offset = row % 16 - resident_bias
 % endfor
 </%def>
 
+<%def name="initialize_resident_y(count, predicates, func_name)">
+  fcmp BETA, #0.0
+  b.eq .L${func_name}_resident_v${count}_zero
+  fmov s7, #1.0
+  fcmp BETA, s7
+  b.ne .L${func_name}_resident_v${count}_general
+% for row in range(count):
+<%
+base = "Y" if row < 16 else "SECOND_Y"
+offset = row % 16 - resident_bias
+%>
+  ld1w RESIDENT_Y_REG_${row}.s, ${predicates[row]}/z, [${base}, #${offset}, mul vl]
+% endfor
+  b .L${func_name}_resident_v${count}_initialized
+
+.L${func_name}_resident_v${count}_zero:
+  // Initialise from beta to preserve signed zero without reading Y.
+  dup BETA_REG.s, z1.s[0]
+% for row in range(count):
+  mov RESIDENT_Y_REG_${row}.d, BETA_REG.d
+% endfor
+  b .L${func_name}_resident_v${count}_initialized
+
+.L${func_name}_resident_v${count}_general:
+  dup BETA_REG.s, z1.s[0]
+% for row in range(count):
+<%
+base = "Y" if row < 16 else "SECOND_Y"
+offset = row % 16 - resident_bias
+%>
+  ld1w RESIDENT_Y_REG_${row}.s, ${predicates[row]}/z, [${base}, #${offset}, mul vl]
+  fmul RESIDENT_Y_REG_${row}.s, ${predicates[row]}/m, RESIDENT_Y_REG_${row}.s, BETA_REG.s
+% endfor
+.L${func_name}_resident_v${count}_initialized:
+</%def>
+
 ## Streaming entry guarantees at least two full output vectors.
-<%def name="update_streaming(columns, label, func_name)">
+<%def name="update_streaming(columns, label, func_name, beta_mode='one')">
 % for c in columns:
   ld1rw X_REG_${c}.s, ALL_PRED/z, [X_ADDR_${c}]
 % endfor
@@ -102,8 +141,17 @@ offset = row % 16 - resident_bias
   mov SECOND_ROW, VEC_SIZE
 
 .L${func_name}_${label}_pair:
+% if beta_mode == 'zero':
+  mov Y_REG.d, BETA_REG.d
+  mov SECOND_Y_REG.d, BETA_REG.d
+% else:
   ld1w Y_REG.s, ALL_PRED/z, [Y, ROW, lsl #2]
   ld1w SECOND_Y_REG.s, ALL_PRED/z, [Y, SECOND_ROW, lsl #2]
+% if beta_mode == 'general':
+  fmul Y_REG.s, ALL_PRED/m, Y_REG.s, BETA_REG.s
+  fmul SECOND_Y_REG.s, ALL_PRED/m, SECOND_Y_REG.s, BETA_REG.s
+% endif
+% endif
 % for c in columns:
   ld1w A_REG_${c}.s, ALL_PRED/z, [A_ADDR_${c}, ROW, lsl #2]
   ld1w SECOND_A_REG_${c}.s, ALL_PRED/z, [A_ADDR_${c}, SECOND_ROW, lsl #2]
@@ -124,7 +172,14 @@ offset = row % 16 - resident_bias
 % endif
 
 .L${func_name}_${label}_full:
+% if beta_mode == 'zero':
+  mov Y_REG.d, BETA_REG.d
+% else:
   ld1w Y_REG.s, ALL_PRED/z, [Y, ROW, lsl #2]
+% if beta_mode == 'general':
+  fmul Y_REG.s, ALL_PRED/m, Y_REG.s, BETA_REG.s
+% endif
+% endif
 % for c in columns:
   ld1w A_REG_${c}.s, ALL_PRED/z, [A_ADDR_${c}, ROW, lsl #2]
 % endfor
@@ -141,7 +196,14 @@ offset = row % 16 - resident_bias
 .L${func_name}_${label}_tail:
   cmp ROW, OUTPUT_COUNT
   b.eq .L${func_name}_${label}_advance
+% if beta_mode == 'zero':
+  mov Y_REG.d, BETA_REG.d
+% else:
   ld1w Y_REG.s, TAIL_PRED/z, [Y, ROW, lsl #2]
+% if beta_mode == 'general':
+  fmul Y_REG.s, TAIL_PRED/m, Y_REG.s, BETA_REG.s
+% endif
+% endif
 % for c in columns:
   ld1w A_REG_${c}.s, TAIL_PRED/z, [A_ADDR_${c}, ROW, lsl #2]
 % endfor
@@ -239,13 +301,7 @@ ${prologue(func_name)}
 % endfor
   addvl SECOND_Y, Y, #16
 % endif
-% for row in range(count):
-<%
-base = "Y" if row < 16 else "SECOND_Y"
-offset = row % 16 - resident_bias
-%>
-  ld1w RESIDENT_Y_REG_${row}.s, ${predicates[row]}/z, [${base}, #${offset}, mul vl]
-% endfor
+${initialize_resident_y(count, predicates, func_name)}
   cbz GROUPS, .L${func_name}_resident_v${count}_remaining
 
 .L${func_name}_resident_v${count}_group:
@@ -281,6 +337,11 @@ offset = row % 16 - resident_bias
   udiv FULL_OUTPUT, OUTPUT_COUNT, VEC_SIZE
   mul FULL_OUTPUT, FULL_OUTPUT, VEC_SIZE
   whilelt TAIL_PRED.s, FULL_OUTPUT, OUTPUT_COUNT
+  fcmp BETA, #0.0
+  b.eq .L${func_name}_beta_zero
+  fmov s7, #1.0
+  fcmp BETA, s7
+  b.ne .L${func_name}_beta_general
   cbz GROUPS, .L${func_name}_remaining_columns
 
 .L${func_name}_group:
@@ -298,9 +359,24 @@ ${update_streaming([num_columns - 1], "single", func_name)}
 
 .L${func_name}_return:
   ret
+% for beta_mode in ('zero', 'general'):
+.L${func_name}_beta_${beta_mode}:
+  dup BETA_REG.s, z1.s[0]
+  cbz GROUPS, .L${func_name}_${beta_mode}_first_single
+${update_streaming(range(num_columns), beta_mode + "_first", func_name, beta_mode)}
+  subs GROUPS, GROUPS, #1
+  b.ne .L${func_name}_group
+  b .L${func_name}_remaining_columns
+
+.L${func_name}_${beta_mode}_first_single:
+  cbz REMAINING, .L${func_name}_return
+${update_streaming([num_columns - 1], beta_mode + "_first_single_body", func_name, beta_mode)}
+  subs REMAINING, REMAINING, #1
+  b .L${func_name}_remaining_columns
+% endfor
 ${epilogue(func_name)}
 
-% for name in ("REDUCTION_LEN", "OUTPUT_COUNT", "LDA", "Y", "ROW", "GROUPS", "FULL_OUTPUT", "VEC_SIZE", "REMAINING", "ISCRATCH", "SECOND_ROW", "Y_REG", "SECOND_Y_REG", "ALL_PRED", "TAIL_PRED"):
+% for name in ("REDUCTION_LEN", "OUTPUT_COUNT", "LDA", "Y", "ROW", "GROUPS", "FULL_OUTPUT", "VEC_SIZE", "REMAINING", "ISCRATCH", "SECOND_ROW", "BETA", "BETA_REG", "Y_REG", "SECOND_Y_REG", "ALL_PRED", "TAIL_PRED"):
 .unreq ${name}
 % endfor
 % for c in range(num_columns):

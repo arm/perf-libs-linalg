@@ -216,10 +216,10 @@ constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_c_neon_spec {
 };
 ///SVE
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_spec {
-	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_sve_kernel>, 14, true, value_support::one
+	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_sve_kernel>, 14, true, value_support::all
 };
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_3col_spec {
-	&sgemv_n_sve_3col_kernel, 16, true, value_support::one
+	&sgemv_n_sve_3col_kernel, 16, true, value_support::all
 };
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_t_sve_spec {
 	&gemv_shim<true, r32, r32, r32, r32, sgemv_t_sve_kernel>, 14, false, value_support::all

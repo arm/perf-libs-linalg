@@ -43,6 +43,9 @@ ISCRATCH_1 .req x7
 
 VEC_SIZE .req x11
 
+BETA      .req s1
+BETA_REG  .req z2
+
 ACC_REG_z .req z4
 ACC_REG_v .req v4
 ACC_REG_s .req s4
@@ -79,70 +82,16 @@ ACC_REG_q .req q4
     A_REG_${pr}_q .req q${5 + MAX_NUM_COLUMNS + pr}
 %endfor
 
-<%def name="gemv(p, is_complex)">
-
-## Size of element
+<%def name="update_columns(p, is_complex, func_name, NUM_COLUMNS, beta_mode='one')">
 <%
-if p == 's':
-    shiftsize = 2
-    esize = 8 if is_complex else 4
-    func_name = 'cgemv_n_sve_kernel' if is_complex else 'sgemv_n_sve_kernel'
-else:
-    shiftsize = 3
-    esize = 16 if is_complex else 8
-    func_name = 'zgemv_n_sve_kernel' if is_complex else 'dgemv_n_sve_kernel'
+shiftsize = 2 if p == 's' else 3
+esize = (4 if p == 's' else 8) * (2 if is_complex else 1)
+ld1z = 'ld1w' if p == 's' else 'ld1d'
+ld1rz = 'ld1rw' if esize == 4 else ('ld1rd' if esize == 8 else 'ld1rqd')
+st1z = 'st1w' if p == 's' else 'st1d'
+incz = 'incw' if p == 's' else 'incd'
+UNROLL_PROGRESSION = [12, 8, 4, 2, 1] if is_complex else [4, 2, 1]
 %>
-
-## Choose optimal loop unroll and columns for different datatypes
-<% UNROLL_PROGRESSION = [12, 8, 4, 2, 1] if is_complex else [4, 2, 1] %>
-<% NUM_COLUMN_PROGRESSION = [1] if is_complex else [12, 8, 4, 2, 1] %>
-
-## Load / store insrtuctions
-<% ld1z = 'ld1w' if p == 's' else 'ld1d' %>
-<% ld1rz = 'ld1rw' if esize == 4 else ('ld1rd' if esize == 8 else 'ld1rqd') %>
-<% st1z = 'st1w' if p == 's' else 'st1d' %>
-<% incz = 'incw' if p == 's' else 'incd' %>
-
-    ${prologue(func_name)}
-    stp x29, x30, [sp, #-160]!
-    mov x29, sp
-    stp  d8,  d9, [sp, #16]
-    stp d10, d11, [sp, #32]
-    stp d12, d13, [sp, #48]
-    stp d14, d15, [sp, #64]
-    stp x19, x20, [sp, #80]
-    stp x21, x22, [sp, #96]
-    stp x23, x24, [sp, #112]
-    stp x25, x26, [sp, #128]
-    stp x27, x28, [sp, #144]
-
-    mov VEC_SIZE, #0
-    ${incz} VEC_SIZE
-
-    // Init A_ADDR values
-    %for c in range(MAX_NUM_COLUMNS):
-        mov ISCRATCH_1, ${c * esize}
-        madd A_ADDR_${c}, LDA, ISCRATCH_1, A
-    %endfor
-
-    ptrue p1.${p}
-
-    %if is_complex:
-        lsl M, M, #1
-    %endif
-
-    mov ORIG_LDA, LDA
-    mov COLUMN, #0
-    <% orig_func_name = func_name %>
-    %for NUM_COLUMNS in NUM_COLUMN_PROGRESSION:
-        <% func_name = orig_func_name + "_column_" + str(NUM_COLUMNS) %>
-
-        mov ISCRATCH_1, #${NUM_COLUMNS}
-        mul LDA, ORIG_LDA, ISCRATCH_1
-
-        b .L${func_name}_column_loop_cond
-        .L${func_name}_column_loop:
-
         mov ROW, #0
 
         // Load elements from X (equal to the number of columns we're
@@ -174,7 +123,14 @@ else:
             b .L${func_name}_row_loop_cond
             .L${func_name}_row_loop:
             %for level in range(NUM_UNROLLS):
-                ${ld1z} ACC_REG_z.${p}, p0/z, [Y, ROW, lsl #${shiftsize}]           // Load Y
+                %if beta_mode == 'zero':
+                    mov ACC_REG_z.d, BETA_REG.d
+                %else:
+                    ${ld1z} ACC_REG_z.${p}, p0/z, [Y, ROW, lsl #${shiftsize}]
+                    %if beta_mode == 'general':
+                        fmul ACC_REG_z.s, p0/m, ACC_REG_z.s, BETA_REG.s
+                    %endif
+                %endif
                 ## Initially preload as much as we can
                 <% NUM_PRELOAD = min(MAX_PRELOAD, NUM_COLUMNS) %>
                 %for pr in range(NUM_PRELOAD):
@@ -220,6 +176,74 @@ else:
         mul ISCRATCH_1, ISCRATCH_1, INC_X
         add X, X, ISCRATCH_1, lsl #${add_lsl}
 
+</%def>
+
+<%def name="gemv(p, is_complex)">
+
+## Size of element
+<%
+if p == 's':
+    esize = 8 if is_complex else 4
+    func_name = 'cgemv_n_sve_kernel' if is_complex else 'sgemv_n_sve_kernel'
+else:
+    esize = 16 if is_complex else 8
+    func_name = 'zgemv_n_sve_kernel' if is_complex else 'dgemv_n_sve_kernel'
+%>
+
+## Choose the column progression for each datatype.
+<% NUM_COLUMN_PROGRESSION = [1] if is_complex else [12, 8, 4, 2, 1] %>
+
+<% incz = 'incw' if p == 's' else 'incd' %>
+
+    ${prologue(func_name)}
+    stp x29, x30, [sp, #-160]!
+    mov x29, sp
+    stp  d8,  d9, [sp, #16]
+    stp d10, d11, [sp, #32]
+    stp d12, d13, [sp, #48]
+    stp d14, d15, [sp, #64]
+    stp x19, x20, [sp, #80]
+    stp x21, x22, [sp, #96]
+    stp x23, x24, [sp, #112]
+    stp x25, x26, [sp, #128]
+    stp x27, x28, [sp, #144]
+
+    mov VEC_SIZE, #0
+    ${incz} VEC_SIZE
+
+    // Init A_ADDR values
+    %for c in range(MAX_NUM_COLUMNS):
+        mov ISCRATCH_1, ${c * esize}
+        madd A_ADDR_${c}, LDA, ISCRATCH_1, A
+    %endfor
+
+    ptrue p1.${p}
+
+    %if is_complex:
+        lsl M, M, #1
+    %endif
+
+    mov ORIG_LDA, LDA
+    mov COLUMN, #0
+    %if p == 's' and not is_complex:
+        // Apply beta to the first column group only.
+        fcmp BETA, #0.0
+        b.eq .L${func_name}_beta_zero
+        fmov s2, #1.0
+        fcmp BETA, s2
+        b.ne .L${func_name}_beta_general
+    %endif
+    <% orig_func_name = func_name %>
+    %for NUM_COLUMNS in NUM_COLUMN_PROGRESSION:
+        <% func_name = orig_func_name + "_column_" + str(NUM_COLUMNS) %>
+
+        mov ISCRATCH_1, #${NUM_COLUMNS}
+        mul LDA, ORIG_LDA, ISCRATCH_1
+
+        b .L${func_name}_column_loop_cond
+        .L${func_name}_column_loop:
+
+${update_columns(p, is_complex, func_name, NUM_COLUMNS)}
         .L${func_name}_column_loop_cond:
         sub ISCRATCH_0, N, COLUMN
         cmp ISCRATCH_0, #${NUM_COLUMNS}
@@ -240,6 +264,23 @@ else:
     ldp x27, x28, [sp, #144]
     ldp x29, x30, [sp], #160
     ret
+    %if p == 's' and not is_complex:
+        %for beta_mode in ('zero', 'general'):
+        .L${func_name}_beta_${beta_mode}:
+            dup BETA_REG.s, z1.s[0]
+            %for NUM_COLUMNS in NUM_COLUMN_PROGRESSION:
+                <% label = func_name + '_beta_' + beta_mode + '_column_' + str(NUM_COLUMNS) %>
+                cmp N, #${NUM_COLUMNS}
+                b.lt .L${label}_next
+                mov ISCRATCH_1, #${NUM_COLUMNS}
+                mul LDA, ORIG_LDA, ISCRATCH_1
+${update_columns(p, is_complex, label, NUM_COLUMNS, beta_mode)}
+                b .L${func_name}_column_${NUM_COLUMNS}_column_loop_cond
+            .L${label}_next:
+            %endfor
+            b .L${func_name}_cleanup
+        %endfor
+    %endif
     ${epilogue(func_name)}
 
 </%def>
