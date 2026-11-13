@@ -97,7 +97,8 @@ public:
 			parallelize      { general_parallel_strat, a_strd, spec.max_threads, spec.kernel.num_cols,
 			gemv_kernel_exec { spec.kernel.gemv_kernel, spec.kernel.beta_support } };
 
-		if(spec.kernel.scale_b) {
+		if(spec.kernel.scale_b &&
+		   (pctx.alpha != one<scalar_type> || pctx.b.cntg_step() != 1)) {
 			// Replace the user's B with an internal scaled copy.
 			using b_data_type = std::remove_cv_t<typename ProblemContext::b_matrix_type::value_type>;
 			auto buffer = get_memory<b_data_type, memory_bank::gemv>(pctx.b.cntg());
