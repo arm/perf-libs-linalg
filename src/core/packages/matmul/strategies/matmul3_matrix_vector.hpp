@@ -94,7 +94,7 @@ public:
 			 * this will ensure there are no race conditions as each thread will
 			 * get its own chunk of the destination vector
 			 */
-			parallelize      { general_parallel_strat, a_strd, spec.max_threads, spec.kernel.num_cols,
+			parallelize      { general_parallel_strat, a_strd, spec.max_threads, spec.kernel.num_cols(),
 			gemv_kernel_exec { spec.kernel.gemv_kernel, spec.kernel.beta_support } };
 
 		if(spec.kernel.scale_b &&

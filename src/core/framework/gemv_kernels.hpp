@@ -94,7 +94,7 @@ template<typename AType, typename BType=AType, typename CType=AType,
          typename ScalarType = promote_t<AType, BType, CType>>
 struct gemv_kernel_spec {
 	gemv_new_kernel_t<AType, BType, CType, ScalarType> *gemv_kernel;
-	kernel_inttype num_cols;
+	vector_length_value num_cols;
 	bool scale_b;
 	// Supporting beta=0 means overwriting Y without reading its previous contents.
 	value_support beta_support;
@@ -104,7 +104,7 @@ struct gemv_kernel_spec {
 
 	constexpr
 	gemv_kernel_spec(gemv_new_kernel_t<AType, BType, CType, ScalarType> *kernel,
-	                 kernel_inttype num_cols, bool scale_b, value_support beta_support)
+	                 vector_length_value num_cols, bool scale_b, value_support beta_support)
 	:	gemv_kernel  { kernel }
 	,	num_cols     { num_cols }
 	,	scale_b      { scale_b }
@@ -181,14 +181,16 @@ constexpr gemv_kernel_spec sbgemv_t_neon_spec      { &gemv_shim<true,  bf16, bf1
 constexpr gemv_kernel_spec sgemv_t_neon_4x12_spec  { &gemv_shim<true,  r32,  r32,   r32,  r32, sgemv_t_neon_4x12_kernel>, 4, false, value_support::not_zero };
 
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_neon_spec {
-	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_neon_kernel>, 14, true, value_support::one
+	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_neon_kernel>,
+	vl<extensions::neon, r32, 1>, true, value_support::one
 };
 
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_t_neon_spec {
 	&gemv_shim<true, r32, r32, r32, r32, sgemv_t_neon_kernel>, 14, false, value_support::one
 };
 constexpr gemv_kernel_spec<r64, r64, r64, r64> dgemv_n_neon_spec {
-	&gemv_shim<false, r64, r64, r64, r64, dgemv_n_neon_kernel>, 14, true, value_support::one
+	&gemv_shim<false, r64, r64, r64, r64, dgemv_n_neon_kernel>,
+	vl<extensions::neon, r64, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<r64, r64, r64, r64> dgemv_t_neon_parallel_spec {
 	&gemv_shim<true, r64, r64, r64, r64, dgemv_t_neon_kernel_parallel>, 8, false, value_support::one
@@ -197,7 +199,8 @@ constexpr gemv_kernel_spec<r64, r64, r64, r64> dgemv_t_neon_serial_spec {
 	&gemv_shim<true, r64, r64, r64, r64, dgemv_t_neon_kernel_serial>, 14, false, value_support::one
 };
 constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_n_neon_spec {
-	&gemv_shim<false, c32, c32, c32, c32, cgemv_n_neon_kernel>, 7, true, value_support::one
+	&gemv_shim<false, c32, c32, c32, c32, cgemv_n_neon_kernel>,
+	vl<extensions::neon, c32, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_t_neon_spec {
 	&gemv_shim<true, c32, c32, c32, c32, cgemv_t_neon_kernel>, 7, false, value_support::one
@@ -206,7 +209,8 @@ constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_c_neon_spec {
 	&gemv_shim<true, c32, c32, c32, c32, cgemv_c_neon_kernel>, 7, false, value_support::one
 };
 constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_n_neon_spec {
-	&gemv_shim<false, c64, c64, c64, c64, zgemv_n_neon_kernel>, 7, true, value_support::one
+	&gemv_shim<false, c64, c64, c64, c64, zgemv_n_neon_kernel>,
+	vl<extensions::neon, c64, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_t_neon_spec {
 	&gemv_shim<true, c64, c64, c64, c64, zgemv_t_neon_kernel>, 7, false, value_support::one
@@ -216,40 +220,45 @@ constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_c_neon_spec {
 };
 ///SVE
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_spec {
-	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_sve_kernel>, 14, true, value_support::all
+	&gemv_shim<false, r32, r32, r32, r32, sgemv_n_sve_kernel>,
+	vl<extensions::sve, r32, 1>, true, value_support::all
 };
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_n_sve_3col_spec {
-	&sgemv_n_sve_3col_kernel, 16, true, value_support::all
+	&sgemv_n_sve_3col_kernel, vl<extensions::sve, r32, 1>, true, value_support::all
 };
+// Two divides the original kernel's 12-, 8-, 4- and 2-column blocks.
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_t_sve_spec {
-	&gemv_shim<true, r32, r32, r32, r32, sgemv_t_sve_kernel>, 14, false, value_support::all
+	&gemv_shim<true, r32, r32, r32, r32, sgemv_t_sve_kernel>, 2, false, value_support::all
 };
 constexpr gemv_kernel_spec<r32, r32, r32, r32> sgemv_t_sve_3col_spec {
-	&sgemv_t_sve_3col_kernel, 14, false, value_support::all
+	&sgemv_t_sve_3col_kernel, 3, false, value_support::all
 };
 constexpr gemv_kernel_spec<r64, r64, r64, r64> dgemv_n_sve_spec {
-	&gemv_shim<false, r64, r64, r64, r64, dgemv_n_sve_kernel>, 14, true, value_support::one
+	&gemv_shim<false, r64, r64, r64, r64, dgemv_n_sve_kernel>,
+	vl<extensions::sve, r64, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<r64, r64, r64, r64> dgemv_t_sve_spec {
-	&gemv_shim<true, r64, r64, r64, r64, dgemv_t_sve_kernel>, 14, false, value_support::one
+	&gemv_shim<true, r64, r64, r64, r64, dgemv_t_sve_kernel>, 4, false, value_support::one
 };
 constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_n_sve_spec {
-	&gemv_shim<false, c32, c32, c32, c32, cgemv_n_sve_kernel>, 7, true, value_support::one
+	&gemv_shim<false, c32, c32, c32, c32, cgemv_n_sve_kernel>,
+	vl<extensions::sve, c32, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_t_sve_spec {
-	&gemv_shim<true, c32, c32, c32, c32, cgemv_t_sve_kernel>, 7, false, value_support::one
+	&gemv_shim<true, c32, c32, c32, c32, cgemv_t_sve_kernel>, 4, false, value_support::one
 };
 constexpr gemv_kernel_spec<c32, c32, c32, c32> cgemv_c_sve_spec {
-	&gemv_shim<true, c32, c32, c32, c32, cgemv_c_sve_kernel>, 7, false, value_support::one
+	&gemv_shim<true, c32, c32, c32, c32, cgemv_c_sve_kernel>, 4, false, value_support::one
 };
 constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_n_sve_spec {
-	&gemv_shim<false, c64, c64, c64, c64, zgemv_n_sve_kernel>, 7, true, value_support::one
+	&gemv_shim<false, c64, c64, c64, c64, zgemv_n_sve_kernel>,
+	vl<extensions::sve, c64, 1>, true, value_support::one
 };
 constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_t_sve_spec {
-	&gemv_shim<true, c64, c64, c64, c64, zgemv_t_sve_kernel>, 7, false, value_support::one
+	&gemv_shim<true, c64, c64, c64, c64, zgemv_t_sve_kernel>, 4, false, value_support::one
 };
 constexpr gemv_kernel_spec<c64, c64, c64, c64> zgemv_c_sve_spec {
-	&gemv_shim<true, c64, c64, c64, c64, zgemv_c_sve_kernel>, 7, false, value_support::one
+	&gemv_shim<true, c64, c64, c64, c64, zgemv_c_sve_kernel>, 4, false, value_support::one
 };
 
 template<typename AType, typename BType, typename CType, typename ScalarType, typename ArchitectureSpec>
@@ -465,7 +474,7 @@ bool prefer_sgemv_n_sve_3col(kernel_inttype output_count, kernel_inttype reducti
 	// fits within the empirical limit of 16 SVE vectors.
 	const auto selection_limit_outputs = vl<extensions::sve, r32, 16>();
 
-	constexpr auto output_grain = sgemv_n_sve_3col_spec.num_cols;
+	const auto output_grain = sgemv_n_sve_3col_spec.num_cols();
 
 	// The splitter rounds the output count up to the output grain.
 	if (output_count >
