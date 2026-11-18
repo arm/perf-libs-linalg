@@ -10,60 +10,21 @@ def vreg(name, num):
 {name}d .req d{num}
 {name}q .req q{num} """
 
+def load_vector(options, dst, ptr, offset=0):
+	byte_offset = offset * options["vector_load_bytes"]
+	address = f"{ptr}, #{byte_offset}" if byte_offset else ptr
+	return options["load_vector"].format(dst, address)
+
 def load_lane_increment(options, dst, lane, src):
 	return options["load_lane_increment"].format(dst, lane, src)
-
-def multiply_accumulate(options, vd, vn, vm):
-	return options["multiply_accumulate"].format(vd, vn, vm)
-
-def multiply_accumulate_elem(options, vd, vn, vm):
-	return options["multiply_accumulate_elem"].format(vd, vn, vm)
-
-def load_vector(options, dst, src, offset=0):
-	offset_bytes = offset * options["vector_load_bytes"]
-	src_str = f"{src}, {offset_bytes}" if offset_bytes != 0 else src
-	return options["load_vector"].format(dst, src_str)
-
-def load_element(options, dst, src, offset=0):
-	offset_bytes = offset * options["bytes"]
-	src_str = f"{src}, {offset_bytes}" if offset_bytes != 0 else src
-	return options["load_element"].format(dst, src_str)
-
-def store_vector(options, dst, src, offset=0):
-	offset_bytes = offset * options["vector_load_bytes"]
-	src_str = f"{src}, {offset_bytes}" if offset_bytes != 0 else src
-	return options["store_vector"].format(dst, src_str)
-
-def store_element(options, dst, src, offset=0):
-	offset_bytes = offset * options["bytes"]
-	src_str = f"{src}, {offset_bytes}" if offset_bytes != 0 else src
-	return options["store_element"].format(dst, src_str)
-
-def adjust_scalar(options, register):
-	return options["adjust_scalar"].format(register)
-
-bf16_options = {
-	"shift":               1,
-	"bytes":               2,
-	"vector_lanes":        8,
-	"vector_load_bytes":   8 * 2,
-	"load_vector":         "ldr {0}q, [ {1} ]",
-	"load_element":        "ldr {0}h, [ {1} ]",
-	"load_lane_increment": "ld1 {{ {0}v.h }}[{1}], [ {2} ], #2",
-	"store_vector":        "str {0}q, [ {1} ]",
-	"store_element":       "str {0}h, [ {1} ]"
-}
 
 r32_options = {
 	"shift":               2,
 	"bytes":               4,
 	"vector_lanes":        4,
 	"vector_load_bytes":   4 * 4,
-	"load_vector":         "ldr {0}q, [ {1} ]",
-	"load_element":        "ldr {0}s, [ {1} ]",
+	"load_vector":         "ldr {0}q, [{1}]",
 	"load_lane_increment": "ld1 {{ {0}v.s }}[{1}], [ {2} ], #4",
-	"store_vector":        "str {0}q, [ {1} ]",
-	"store_element":       "str {0}s, [ {1} ]"
 }
 
 bf16_to_r32_options = {
@@ -71,43 +32,22 @@ bf16_to_r32_options = {
 	"bytes":               2,
 	"vector_lanes":        4,
 	"vector_load_bytes":   4 * 2,
-	"load_vector":         "ldr {0}d, [ {1} ]\nshll {0}v.4s, {0}v.4h, #16",
-	"load_element":        "ldr {0}h, [ {1} ]\n\tshll {0}v.4s, {0}v.4h, #16",
+	"load_vector":         "ldr {0}d, [{1}]\n\tshll {0}v.4s, {0}v.4h, #16",
 	"load_lane_increment": "ld1 {{ {0}v.h }}[{1}*2+1], [ {2} ], #2",
-	"store_vector":        "uzp2 {0}v.8h, {0}v.8h, {0}v.8h\n\tstr {0}d, [ {1} ]",
-	"store_element":       "st1 {{ {0}v.h }}[1], [ {1} ]"
 }
 
 functions={
-	"bgemv_t_neon_bf16_kernel": {
-		"in": bf16_options,
-		"out": bf16_to_r32_options,
-		"multiply_accumulate": "bfdot {0}v.4s, {1}v.8h, {2}v.8h",
-		"adjust_scalar":       "shll {0}v.4s, {0}v.4h, #16"
-	},
 	"bgemv_t_neon_kernel": {
 		"in": bf16_to_r32_options,
 		"out": bf16_to_r32_options,
-		"multiply_accumulate": "fmla {0}v.4s, {1}v.4s, {2}v.4s",
-		"adjust_scalar":       "shll {0}v.4s, {0}v.4h, #16"
-	},
-	"sbgemv_t_neon_bf16_kernel": {
-		"in": bf16_options,
-		"out": r32_options,
-		"multiply_accumulate": "bfdot {0}v.4s, {1}v.8h, {2}v.8h",
-		"adjust_scalar":       ""
 	},
 	"sbgemv_t_neon_kernel": {
 		"in": bf16_to_r32_options,
 		"out": r32_options,
-		"multiply_accumulate" : "fmla {0}v.4s, {1}v.4s, {2}v.4s",
-		"adjust_scalar":       ""
 	},
 	"sgemv_t_neon_4x12_kernel": {
 		"in":  r32_options,
 		"out": r32_options,
-		"multiply_accumulate" : "fmla {0}v.4s, {1}v.4s, {2}v.4s",
-		"adjust_scalar":       ""
 	}
 }
 %>
@@ -167,6 +107,9 @@ ${vreg("b1", 27)}
 ${vreg("b2", 28)}
 
 %for func_name, opts in functions.items():
+<%
+bf16_output = opts["out"] is bf16_to_r32_options
+%>
 ${prologue(func_name)}
 
 	stp     x29, x30, [sp, #-160]!
@@ -184,8 +127,10 @@ ${prologue(func_name)}
 	stp     d14, d15, [sp, #144]
 
 .L${func_name}_as_loop_preamble:
-	${adjust_scalar(opts, "alpha_")}
-	${adjust_scalar(opts, "beta_")}
+%if bf16_output:
+	shll alpha_v.4s, alpha_v.4h, #16
+	shll beta_v.4s, beta_v.4h, #16
+%endif
 
 	//branch to test condition, retruns to correct start
 	mov as_idx, 0
@@ -265,21 +210,21 @@ ${prologue(func_name)}
 	add a_ptr_3, a_ptr_3, ${opts["in"]["vector_load_bytes"]*3}
 
 .L${func_name}_as_loop4_ac_loop24_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
-	${multiply_accumulate(opts, "c01", "b1", "a01")}
-	${multiply_accumulate(opts, "c02", "b2", "a02")}
+	fmla c00v.4s, b0v.4s, a00v.4s
+	fmla c01v.4s, b1v.4s, a01v.4s
+	fmla c02v.4s, b2v.4s, a02v.4s
 
-	${multiply_accumulate(opts, "c10", "b0", "a10")}
-	${multiply_accumulate(opts, "c11", "b1", "a11")}
-	${multiply_accumulate(opts, "c12", "b2", "a12")}
+	fmla c10v.4s, b0v.4s, a10v.4s
+	fmla c11v.4s, b1v.4s, a11v.4s
+	fmla c12v.4s, b2v.4s, a12v.4s
 
-	${multiply_accumulate(opts, "c20", "b0", "a20")}
-	${multiply_accumulate(opts, "c21", "b1", "a21")}
-	${multiply_accumulate(opts, "c22", "b2", "a22")}
+	fmla c20v.4s, b0v.4s, a20v.4s
+	fmla c21v.4s, b1v.4s, a21v.4s
+	fmla c22v.4s, b2v.4s, a22v.4s
 
-	${multiply_accumulate(opts, "c30", "b0", "a30")}
-	${multiply_accumulate(opts, "c31", "b1", "a31")}
-	${multiply_accumulate(opts, "c32", "b2", "a32")}
+	fmla c30v.4s, b0v.4s, a30v.4s
+	fmla c31v.4s, b1v.4s, a31v.4s
+	fmla c32v.4s, b2v.4s, a32v.4s
 
 .L${func_name}_as_loop4_ac_loop24_end:
 	add ac_idx_next, ac_idx, ${opts["in"]["vector_lanes"]*3}
@@ -303,27 +248,27 @@ ${prologue(func_name)}
 	mov ac_idx, ac_idx_next
 
 .L${func_name}_as_loop4_ac_loop8_b_load_data:
-	${load_vector(opts["in"], "b0", "b_ptr_0", 0)}
+	${load_vector(opts["in"], "b0", "b_ptr_0")}
 	add b_ptr_0, b_ptr_0, ${opts["in"]["vector_load_bytes"]*1}
 
 .L${func_name}_as_loop4_ac_loop8_a_load_data:
-	${load_vector(opts["in"], "a00", "a_ptr_0", 0)}
+	${load_vector(opts["in"], "a00", "a_ptr_0")}
 	add a_ptr_0, a_ptr_0, ${opts["in"]["vector_load_bytes"]*1}
 
-	${load_vector(opts["in"], "a10", "a_ptr_1", 0)}
+	${load_vector(opts["in"], "a10", "a_ptr_1")}
 	add a_ptr_1, a_ptr_1, ${opts["in"]["vector_load_bytes"]*1}
 
-	${load_vector(opts["in"], "a20", "a_ptr_2", 0)}
+	${load_vector(opts["in"], "a20", "a_ptr_2")}
 	add a_ptr_2, a_ptr_2, ${opts["in"]["vector_load_bytes"]*1}
 
-	${load_vector(opts["in"], "a30", "a_ptr_3", 0)}
+	${load_vector(opts["in"], "a30", "a_ptr_3")}
 	add a_ptr_3, a_ptr_3, ${opts["in"]["vector_load_bytes"]*1}
 
 .L${func_name}_as_loop4_ac_loop8_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
-	${multiply_accumulate(opts, "c10", "b0", "a10")}
-	${multiply_accumulate(opts, "c20", "b0", "a20")}
-	${multiply_accumulate(opts, "c30", "b0", "a30")}
+	fmla c00v.4s, b0v.4s, a00v.4s
+	fmla c10v.4s, b0v.4s, a10v.4s
+	fmla c20v.4s, b0v.4s, a20v.4s
+	fmla c30v.4s, b0v.4s, a30v.4s
 
 .L${func_name}_as_loop4_ac_loop8_end:
 	add ac_idx_next, ac_idx, ${opts["in"]["vector_lanes"]*1};
@@ -344,7 +289,7 @@ ${prologue(func_name)}
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  0, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 0, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 0, "a_ptr_0")}
 	${load_lane_increment(opts["in"], "a10", 0, "a_ptr_1")}
 	${load_lane_increment(opts["in"], "a20", 0, "a_ptr_2")}
@@ -353,7 +298,7 @@ ${prologue(func_name)}
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  1, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 1, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 1, "a_ptr_0")}
 	${load_lane_increment(opts["in"], "a10", 1, "a_ptr_1")}
 	${load_lane_increment(opts["in"], "a20", 1, "a_ptr_2")}
@@ -362,7 +307,7 @@ ${prologue(func_name)}
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  2, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 2, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 2, "a_ptr_0")}
 	${load_lane_increment(opts["in"], "a10", 2, "a_ptr_1")}
 	${load_lane_increment(opts["in"], "a20", 2, "a_ptr_2")}
@@ -370,55 +315,17 @@ ${prologue(func_name)}
 	bhs .L${func_name}_as_loop4_ac_loop1_compute
 
 	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  3, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 3, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 3, "a_ptr_0")}
 	${load_lane_increment(opts["in"], "a10", 3, "a_ptr_1")}
 	${load_lane_increment(opts["in"], "a20", 3, "a_ptr_2")}
 	${load_lane_increment(opts["in"], "a30", 3, "a_ptr_3")}
-	bhs .L${func_name}_as_loop4_ac_loop1_compute
-
-%if opts["in"]["vector_lanes"] > 4:
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  4, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 4, "a_ptr_0")}
-	${load_lane_increment(opts["in"], "a10", 4, "a_ptr_1")}
-	${load_lane_increment(opts["in"], "a20", 4, "a_ptr_2")}
-	${load_lane_increment(opts["in"], "a30", 4, "a_ptr_3")}
-	bhs .L${func_name}_as_loop4_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  5, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 5, "a_ptr_0")}
-	${load_lane_increment(opts["in"], "a10", 5, "a_ptr_1")}
-	${load_lane_increment(opts["in"], "a20", 5, "a_ptr_2")}
-	${load_lane_increment(opts["in"], "a30", 5, "a_ptr_3")}
-	bhs .L${func_name}_as_loop4_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  6, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 6, "a_ptr_0")}
-	${load_lane_increment(opts["in"], "a10", 6, "a_ptr_1")}
-	${load_lane_increment(opts["in"], "a20", 6, "a_ptr_2")}
-	${load_lane_increment(opts["in"], "a30", 6, "a_ptr_3")}
-	bhs .L${func_name}_as_loop4_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	${load_lane_increment(opts["in"], "b0",  7, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 7, "a_ptr_0")}
-	${load_lane_increment(opts["in"], "a10", 7, "a_ptr_1")}
-	${load_lane_increment(opts["in"], "a20", 7, "a_ptr_2")}
-	${load_lane_increment(opts["in"], "a30", 7, "a_ptr_3")}
-%endif
 
 .L${func_name}_as_loop4_ac_loop1_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
-	${multiply_accumulate(opts, "c10", "b0", "a10")}
-	${multiply_accumulate(opts, "c20", "b0", "a20")}
-	${multiply_accumulate(opts, "c30", "b0", "a30")}
+	fmla c00v.4s, b0v.4s, a00v.4s
+	fmla c10v.4s, b0v.4s, a10v.4s
+	fmla c20v.4s, b0v.4s, a20v.4s
+	fmla c30v.4s, b0v.4s, a30v.4s
 
 .L${func_name}_as_loop4_ac_loop1_end:
 	add ac_idx_next, ac_idx, 1
@@ -445,7 +352,12 @@ ${prologue(func_name)}
 	fmul c00v.4s, c00v.4s, alpha_v.s[0]
 	fmla c00v.4s, a00v.4s, beta_v.s[0]
 
-	${store_vector(opts["out"], "c00", "c_ptr")}
+%if bf16_output:
+	uzp2 c00v.8h, c00v.8h, c00v.8h
+	str c00d, [c_ptr]
+%else:
+	str c00q, [c_ptr]
+%endif
 	add c_ptr, c_ptr, ${opts["out"]["vector_load_bytes"]}
 
 .L${func_name}_as_loop4_end:
@@ -454,7 +366,6 @@ ${prologue(func_name)}
 	bls .L${func_name}_as_loop4_start
 
 	b .L${func_name}_as_loop1_end
-
 
 .L${func_name}_as_loop1_start:
 	mov as_idx, as_idx_next
@@ -503,9 +414,9 @@ ${prologue(func_name)}
 	add a_ptr_0, a_ptr_0, ${opts["in"]["vector_load_bytes"]*3}
 
 .L${func_name}_as_loop1_ac_loop24_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
-	${multiply_accumulate(opts, "c01", "b1", "a01")}
-	${multiply_accumulate(opts, "c02", "b2", "a02")}
+	fmla c00v.4s, b0v.4s, a00v.4s
+	fmla c01v.4s, b1v.4s, a01v.4s
+	fmla c02v.4s, b2v.4s, a02v.4s
 
 .L${func_name}_as_loop1_ac_loop24_end:
 	add ac_idx_next, ac_idx, ${opts["in"]["vector_lanes"]*3}
@@ -523,15 +434,15 @@ ${prologue(func_name)}
 	mov ac_idx, ac_idx_next
 
 .L${func_name}_as_loop1_ac_loop8_b_load_data:
-	${load_vector(opts["in"], "b0", "b_ptr_0", 0)}
+	${load_vector(opts["in"], "b0", "b_ptr_0")}
 	add b_ptr_0, b_ptr_0, ${opts["in"]["vector_load_bytes"]*1}
 
 .L${func_name}_as_loop1_ac_loop8_a_load_data:
-	${load_vector(opts["in"], "a00", "a_ptr_0", 0)}
+	${load_vector(opts["in"], "a00", "a_ptr_0")}
 	add a_ptr_0, a_ptr_0, ${opts["in"]["vector_load_bytes"]*1}
 
 .L${func_name}_as_loop1_ac_loop8_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
+	fmla c00v.4s, b0v.4s, a00v.4s
 
 .L${func_name}_as_loop1_ac_loop8_end:
 	add ac_idx_next, ac_idx, ${opts["in"]["vector_lanes"]*1}
@@ -549,54 +460,28 @@ ${prologue(func_name)}
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  0, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 0, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 0, "a_ptr_0")}
 	bhs .L${func_name}_as_loop1_ac_loop1_compute
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  1, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 1, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 1, "a_ptr_0")}
 	bhs .L${func_name}_as_loop1_ac_loop1_compute
 
 	add ac_idx, ac_idx, 1
 	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  2, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 2, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 2, "a_ptr_0")}
 	bhs .L${func_name}_as_loop1_ac_loop1_compute
 
 	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  3, "b_ptr_0")}
+	${load_lane_increment(opts["in"], "b0", 3, "b_ptr_0")}
 	${load_lane_increment(opts["in"], "a00", 3, "a_ptr_0")}
-	bhs .L${func_name}_as_loop1_ac_loop1_compute
-
-%if opts["in"]["vector_lanes"] > 4:
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  4, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 4, "a_ptr_0")}
-	bhs .L${func_name}_as_loop1_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  5, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 5, "a_ptr_0")}
-	bhs .L${func_name}_as_loop1_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	${load_lane_increment(opts["in"], "b0",  6, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 6, "a_ptr_0")}
-	bhs .L${func_name}_as_loop1_ac_loop1_compute
-
-	add ac_idx, ac_idx, 1
-	${load_lane_increment(opts["in"], "b0",  7, "b_ptr_0")}
-	${load_lane_increment(opts["in"], "a00", 7, "a_ptr_0")}
-%endif
 
 .L${func_name}_as_loop1_ac_loop1_compute:
-	${multiply_accumulate(opts, "c00", "b0", "a00")}
+	fmla c00v.4s, b0v.4s, a00v.4s
 
 .L${func_name}_as_loop1_ac_loop1_end:
 	add ac_idx_next, ac_idx, 1
@@ -604,7 +489,12 @@ ${prologue(func_name)}
 	bls .L${func_name}_as_loop1_ac_loop1_start
 
 .L${func_name}_as_loop1_ac_loop1_reduce:
-	${load_element(opts["out"], "a00", "c_ptr")}
+%if bf16_output:
+	ldr a00h, [c_ptr]
+	shll a00v.4s, a00v.4h, #16
+%else:
+	ldr a00s, [c_ptr]
+%endif
 
 	faddp c00v.4s, c00v.4s, c00v.4s
 
@@ -613,14 +503,17 @@ ${prologue(func_name)}
 	fmul c00s, c00s, alpha_s
 	fmadd c00s, a00s, beta_s, c00s
 
-	${store_element(opts["out"], "c00", "c_ptr")}
+%if bf16_output:
+	st1 {c00v.h}[1], [c_ptr]
+%else:
+	str c00s, [c_ptr]
+%endif
 	add c_ptr, c_ptr, ${opts["out"]["bytes"]}
 
 .L${func_name}_as_loop1_end:
 	add as_idx_next, as_idx, 1
 	cmp as_idx_next, a_strd
 	bls .L${func_name}_as_loop1_start
-
 
 .L${func_name}_epilogue:
 	ldp     d14, d15, [sp, #144]
