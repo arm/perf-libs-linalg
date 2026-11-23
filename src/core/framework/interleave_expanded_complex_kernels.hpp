@@ -46,6 +46,39 @@ void scaled_interleave_expanded_complex_sme2_c32_adapter(std::size_t src_cntg,
 		alpha);
 }
 
+template<kernel_inttype CntgInterleave, bool Conj, bool ComplexAlpha, typename SrcDataType,
+	typename DstDataType>
+void interleave_expanded_complex_sme2_c64(std::size_t src_cntg, std::size_t src_strd,
+	const SrcDataType *src, std::size_t src_cntg_step, std::size_t src_strd_step,
+	std::size_t dst_cntg, std::size_t dst_strd, DstDataType *dst, std::size_t dst_strd_step,
+	SrcDataType alpha);
+
+template<bool Conj>
+PERFLIBS_LINALG_INLINE
+void interleave_expanded_complex_sme2_c64_adapter(std::size_t src_cntg, std::size_t src_strd,
+	const c64 *src, std::size_t src_cntg_step, std::size_t src_strd_step, std::size_t dst_cntg,
+	std::size_t dst_strd, c64 *dst, std::size_t dst_strd_step, kernel_inttype, kernel_inttype) {
+	// Convert destination dimensions and panel stride from complex to real elements.
+	interleave_expanded_complex_sme2_c64<1_ki, Conj, false>(src_cntg, src_strd, src, src_cntg_step,
+		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r64*>(dst), 2 * dst_strd_step,
+		c64{1.0, 0.0});
+}
+
+// Second adapter to allow for complex alpha to be passed in without needing to change the function signature
+// for all interleave kernels.
+template<bool Conj>
+PERFLIBS_LINALG_INLINE
+void scaled_interleave_expanded_complex_sme2_c64_adapter(std::size_t src_cntg,
+	std::size_t src_strd, const c64 *src, std::size_t src_cntg_step, std::size_t src_strd_step,
+	std::size_t dst_cntg, std::size_t dst_strd, c64 *dst, std::size_t dst_strd_step,
+	kernel_inttype, kernel_inttype, c64 alpha) {
+	// Pass in alpha from the adapter call.
+	interleave_expanded_complex_sme2_c64<1_ki, Conj, true>(src_cntg, src_strd, src, src_cntg_step,
+		src_strd_step, 2 * dst_cntg, 2 * dst_strd, reinterpret_cast<r64*>(dst), 2 * dst_strd_step,
+		alpha);
+}
+
+
 } // namespace perflibs::linalg
 
 #endif //PERFLIBS_LINALG_FRAMEWORK_INTERLEAVE_EXPANDED_COMPLEX_KERNELS_HPP

@@ -827,6 +827,24 @@
   ],
   "specialization<kernel_inttype(interleave_flags::None),c64,c64,ArchitectureSpec>": [
     {
+      "extensions": "sme2",
+      "strd_interleave": {"vector_length_multiplier": 2},
+      "split_factor": 0,
+      "packed_format": "expanded_complex",
+      "matrix_req": "matrix_requirement::strd_one",
+      "kernel": "interleave_expanded_complex_sme2_c64_adapter<false>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c64_adapter<false>"
+    },
+    {
+      "extensions": "sme2",
+      "strd_interleave": {"vector_length_multiplier": 2},
+      "split_factor": 0,
+      "packed_format": "expanded_complex",
+      "matrix_req": "matrix_requirement::cntg_one",
+      "kernel": "interleave_expanded_complex_sme2_c64_adapter<false>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c64_adapter<false>"
+    },
+    {
       "extensions": "sve",
       "strd_interleave": {"vector_length_multiplier": 4},
       "cntg_interleave_step": 0,
@@ -934,6 +952,26 @@
       "vector_size_bits": 0,
       "matrix_req": "matrix_requirement::strd_one",
       "kernel": "t_interleave_shim<&t_interleave_split_complex_ir4<r64>>"
+    }
+  ],
+  "specialization<kernel_inttype(interleave_flags::IsConj),c64,c64,ArchitectureSpec>": [
+    {
+      "extensions": "sme2",
+      "strd_interleave": {"vector_length_multiplier": 2},
+      "split_factor": 0,
+      "packed_format": "expanded_complex",
+      "matrix_req": "matrix_requirement::strd_one",
+      "kernel": "interleave_expanded_complex_sme2_c64_adapter<true>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c64_adapter<true>"
+    },
+    {
+      "extensions": "sme2",
+      "strd_interleave": {"vector_length_multiplier": 2},
+      "split_factor": 0,
+      "packed_format": "expanded_complex",
+      "matrix_req": "matrix_requirement::cntg_one",
+      "kernel": "interleave_expanded_complex_sme2_c64_adapter<true>",
+      "scaled_kernel": "scaled_interleave_expanded_complex_sme2_c64_adapter<true>"
     }
   ],
   "fallback_instantiations": [
