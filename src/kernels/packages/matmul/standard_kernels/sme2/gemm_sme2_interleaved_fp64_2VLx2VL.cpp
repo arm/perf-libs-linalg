@@ -4,21 +4,24 @@
  */
 
 #include "framework/linalg_util.hpp"
+#include "perflibs_util.hpp"
 
 #include <cstdint>
 #include <cstddef>
 
 extern "C" {
 
-void sme2_interleaved_nomerge_fp64_mopa_2VLx2VL(const double *const A, const double *const B, double *const C, const int M, const int N, const int K, int ldc, double alpha, double beta) {
+void sme2_interleaved_nomerge_fp64_mopa_2VLx2VL(const double *const A, const double *const B,
+  double *const C, const kernel_inttype M, const kernel_inttype N, const kernel_inttype K,
+  kernel_inttype ldc, double alpha, double beta) {
 
   struct KernelArgs {
     KernelArgs(
       const double *const B,
       const double *const A,
       double *const C,
-      const int K, const int N, const int M,
-      const int ldc,
+      const kernel_inttype K, const kernel_inttype N, const kernel_inttype M,
+      const kernel_inttype ldc,
 	double alpha, double beta)
 
       : A(A),
@@ -38,8 +41,8 @@ void sme2_interleaved_nomerge_fp64_mopa_2VLx2VL(const double *const A, const dou
     const double *const A;
     const double *const B;
     double *const C;
-    const long M, N, K;
-    const long ldcb;
+    const kernel_inttype M, N, K;
+    const kernel_inttype ldcb;
 
     const double alpha;
     const double beta;
@@ -62,8 +65,8 @@ void sme2_interleaved_nomerge_fp64_mopa_2VLx2VL(const double *const A, const dou
       "ptrue p0.b\n"
       ".inst 0x25207811  // ptrue pn9.b\n"
       "ldr x13, [%x[args], %[offsetof_K]]\n"
-      "ldr w11, [%x[args], %[offsetof_M]]\n"
-      "ldr w10, [%x[args], %[offsetof_N]]\n"
+      "ldr x11, [%x[args], %[offsetof_M]]\n"
+      "ldr x10, [%x[args], %[offsetof_N]]\n"
       "ldr x9, [%x[args], %[offsetof_A]]\n"
       "1:"  // M loop
       "ldr x28, [%x[args], %[offsetof_B]]\n"
