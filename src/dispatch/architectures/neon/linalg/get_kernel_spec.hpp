@@ -118,6 +118,10 @@ template<typename StrategyTag, typename ProblemContextBase, typename Architectur
 PERFLIBS_LINALG_INLINE
 auto get_spec_system(gemm_kernel_tag<gemm_kernel_types::interleaved, StrategyTag>, const problem_context<ProblemContextBase, ArchitectureSpec>& pctx, System)
     requires std::same_as<compute_precision_t<problem_context<ProblemContextBase, ArchitectureSpec>>, c64> {
+	if constexpr(std::is_same_v<StrategyTag, strategy_tag<matmul::matmul3_interleaved_strategy_tag_accelerator>>) {
+		return interleave_matmul_kernel_specs<interleave_matmul_kernel_spec<c64, c64, c64>,
+				ArchitectureSpec>[ sme2_interleaved_nomerge_c64_mopa_2VLx2VL_idx ];
+	}
 
 	return interleave_matmul_kernel_specs< interleave_matmul_kernel_spec<c64, c64, c64>, ArchitectureSpec> [ zgemm_vanilla_big_TN_idx ];
 }
@@ -809,7 +813,8 @@ auto get_spec_system(convert_object_tag<WhichMatrixVal, GemmKernelSpec> tag, con
 	);
 
 	if constexpr(WhichMatrixVal == which_matrix::a &&
-		std::is_same_v<typename ProblemContext::scalar_type, c32> &&
+		(std::is_same_v<typename ProblemContext::scalar_type, c32> ||
+		std::is_same_v<typename ProblemContext::scalar_type, c64>) &&
 		is_general_matrix_v<std::decay_t<decltype(src)>>) {
 		// The format folds complex alpha into expanded A when packing.
 		format.packing_alpha = pctx.alpha;

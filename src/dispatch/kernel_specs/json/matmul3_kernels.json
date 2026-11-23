@@ -523,6 +523,34 @@
 	},
 	{
 		"kernel_type": "interleaved",
+		"symbol": "sme2_interleaved_nomerge_c64_mopa_2VLx2VL",
+		"c_type": "c64",
+		"cntg_unroll": 1,
+		"apply_beta": "real",
+		"extensions": "sme2",
+		"a_interleave_spec": {
+			"datatype": "c64",
+			"strd_unroll": 1,
+			"cntg_interleave": 1,
+			"strd_interleave": {"vector_length_multiplier": 2},
+			"strd_interleave_step": 1,
+			"cntg_interleave_step": 1,
+			"split_factor": 0,
+			"packed_format": "expanded_complex"
+		},
+		"b_interleave_spec": {
+			"datatype": "c64",
+			"strd_unroll": 1,
+			"cntg_interleave": 1,
+			"strd_interleave": {"vector_length_multiplier": 4},
+			"strd_interleave_step": 1,
+			"cntg_interleave_step": 1,
+			"split_factor": {"vector_length_multiplier": 4},
+			"packed_format": "split_complex"
+		}
+	},
+	{
+		"kernel_type": "interleaved",
 		"c_type": "r64",
 		"symbol": "dgemm_vanilla_big",
 		"cntg_unroll": 1,
