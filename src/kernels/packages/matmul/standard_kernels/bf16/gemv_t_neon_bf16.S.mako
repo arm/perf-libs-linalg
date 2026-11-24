@@ -76,8 +76,8 @@ stream_a_step .req x19
 stream_y_step .req x20
 stream_y_ptr  .req x21
 
-${vreg("alpha_", 0)}
-${vreg("beta_", 1)}
+${vreg("alpha_", 30)}
+${vreg("beta_", 31)}
 
 ${vreg("c00", 2)}
 ${vreg("c01", 3)}
@@ -111,7 +111,13 @@ ${vreg("b2", 28)}
 
 %for func_name, opts in functions.items():
 ${prologue(func_name)}
-%if func_name != "bgemv_t_neon_bf16_kernel":
+%if opts["out"] == bf16_to_r32_options:
+	shll alpha_v.4s, v0.4h, #16
+	shll beta_v.4s, v1.4h, #16
+%else:
+	fmov alpha_s, s0
+	fmov beta_s, s1
+%endif
 	// Set bit 0 when beta == 0 to skip loading Y and accumulating beta * Y.
 	// Set bit 1 when alpha == 1 to skip multiplying the dot product by alpha.
 	fmov output_mode, alpha_s
@@ -122,8 +128,7 @@ ${prologue(func_name)}
 	cset w16, eq
 	orr output_mode, w16, output_mode, lsl #1
 
-%endif
-%if func_name == "sbgemv_t_neon_bf16_kernel":
+%if not opts["separated_streams"]:
 	cmp a_cntg, #8
 	blo .L${func_name}_as_loop4_entry
 	cmp a_strd, #8
@@ -134,8 +139,6 @@ ${prologue(func_name)}
 	stp d10, d11, [sp, #16]
 	stp d12, d13, [sp, #32]
 	stp d14, d15, [sp, #48]
-	fmov s30, s0
-	fmov s31, s1
 	lsl x3, x3, #1
 .L${func_name}_as_loop8_start:
 	mov x8, x2
@@ -326,39 +329,59 @@ ${prologue(func_name)}
 	bfdot v6.4s, v8.8h, v15.8h
 	bfdot v7.4s, v8.8h, v16.8h
 .L${func_name}_as_loop8_ac_tail:
+	cbz x5, .L${func_name}_as_loop8_ac_reduce
+.L${func_name}_as_loop8_ac_loop1_start:
+	ldr h24, [x7], #2
+	ldr h27, [x8], #2
+	ldr h28, [x9], #2
+	bfdot v0.4s, v27.8h, v24.8h
+	bfdot v1.4s, v28.8h, v24.8h
+
+	ldr h27, [x10], #2
+	ldr h28, [x11], #2
+	ldr h29, [x12], #2
+	bfdot v2.4s, v27.8h, v24.8h
+	bfdot v3.4s, v28.8h, v24.8h
+	bfdot v4.4s, v29.8h, v24.8h
+
+	ldr h27, [x13], #2
+	ldr h28, [x14], #2
+	ldr h29, [x15], #2
+	bfdot v5.4s, v27.8h, v24.8h
+	bfdot v6.4s, v28.8h, v24.8h
+	bfdot v7.4s, v29.8h, v24.8h
+
+	subs x5, x5, #1
+	b.ne .L${func_name}_as_loop8_ac_loop1_start
+.L${func_name}_as_loop8_ac_reduce:
 	faddp v0.4s, v0.4s, v1.4s
 	faddp v2.4s, v2.4s, v3.4s
 	faddp v4.4s, v4.4s, v5.4s
 	faddp v6.4s, v6.4s, v7.4s
 	faddp v0.4s, v0.4s, v2.4s
 	faddp v4.4s, v4.4s, v6.4s
-	cbz x5, .L${func_name}_as_loop8_store
-.L${func_name}_as_loop8_ac_loop1_start:
-	// Each BF16 pair holds one tail element and a zero.
-	ldr h24, [x7], #2
-	ldr h27, [x8], #2
-	ld1 {v27.h}[2], [x9], #2
-	ld1 {v27.h}[4], [x10], #2
-	ld1 {v27.h}[6], [x11], #2
-	bfdot v0.4s, v27.8h, v24.2h[0]
-	ldr h28, [x12], #2
-	ld1 {v28.h}[2], [x13], #2
-	ld1 {v28.h}[4], [x14], #2
-	ld1 {v28.h}[6], [x15], #2
-	bfdot v4.4s, v28.8h, v24.2h[0]
-	subs x5, x5, #1
-	b.ne .L${func_name}_as_loop8_ac_loop1_start
 .L${func_name}_as_loop8_store:
 	tbnz output_mode, #1, .L${func_name}_as_loop8_beta
-	fmul v0.4s, v0.4s, v30.s[0]
-	fmul v4.4s, v4.4s, v30.s[0]
+	fmul v0.4s, v0.4s, alpha_v.s[0]
+	fmul v4.4s, v4.4s, alpha_v.s[0]
 .L${func_name}_as_loop8_beta:
 	tbnz output_mode, #0, .L${func_name}_as_loop8_write
+%if opts["out"] == bf16_to_r32_options:
+	ldr q27, [x6]
+	shll v28.4s, v27.4h, #16
+	shll2 v29.4s, v27.8h, #16
+	fmla v0.4s, v28.4s, beta_v.s[0]
+	fmla v4.4s, v29.4s, beta_v.s[0]
+.L${func_name}_as_loop8_write:
+	uzp2 v0.8h, v0.8h, v4.8h
+	str q0, [x6], #16
+%else:
 	ldp q27, q28, [x6]
-	fmla v0.4s, v27.4s, v31.s[0]
-	fmla v4.4s, v28.4s, v31.s[0]
+	fmla v0.4s, v27.4s, beta_v.s[0]
+	fmla v4.4s, v28.4s, beta_v.s[0]
 .L${func_name}_as_loop8_write:
 	stp q0, q4, [x6], #32
+%endif
 	sub x1, x1, #8
 	cmp x1, #8
 	b.hs .L${func_name}_as_loop8_start
@@ -371,8 +394,6 @@ ${prologue(func_name)}
 	ret
 
 .L${func_name}_as_loop8_remainder:
-	fmov s0, s30
-	fmov s1, s31
 	lsr x3, x3, #1
 
 .L${func_name}_as_loop4_entry:
@@ -393,10 +414,6 @@ ${prologue(func_name)}
 	stp     d14, d15, [sp, #144]
 
 .L${func_name}_as_loop_preamble:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	shll alpha_v.4s, alpha_v.4h, #16
-	shll beta_v.4s, beta_v.4h, #16
-%endif
 
 %if opts["separated_streams"]:
 	// For q = floor(output_count / 4), Y advances 4*q bytes and A advances 2*q*lda bytes.
@@ -454,12 +471,7 @@ ${prologue(func_name)}
 
 	bls .L${func_name}_as_loop4_ac_loop8_start
 
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	mov ac_idx_next, ac_idx
 	b .L${func_name}_as_loop4_ac_loop1_start
-%else:
-	b .L${func_name}_as_loop4_ac_loop1_reduce
-%endif
 
 .L${func_name}_as_loop4_ac_loop24_start:
 	mov ac_idx, ac_idx_next
@@ -514,17 +526,6 @@ ${prologue(func_name)}
 	bls .L${func_name}_as_loop4_ac_loop24_start
 
 .L${func_name}_as_loop4_ac_loop24_reduce:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	fadd c00v.4s, c00v.4s, c01v.4s
-	fadd c10v.4s, c10v.4s, c11v.4s
-	fadd c20v.4s, c20v.4s, c21v.4s
-	fadd c30v.4s, c30v.4s, c31v.4s
-
-	fadd c00v.4s, c00v.4s, c02v.4s
-	fadd c10v.4s, c10v.4s, c12v.4s
-	fadd c20v.4s, c20v.4s, c22v.4s
-	fadd c30v.4s, c30v.4s, c32v.4s
-%else:
 	fadd c01v.4s, c01v.4s, c02v.4s
 	fadd c11v.4s, c11v.4s, c12v.4s
 	fadd c21v.4s, c21v.4s, c22v.4s
@@ -534,7 +535,6 @@ ${prologue(func_name)}
 	fadd c10v.4s, c10v.4s, c11v.4s
 	fadd c20v.4s, c20v.4s, c21v.4s
 	fadd c30v.4s, c30v.4s, c31v.4s
-%endif
 
 	b .L${func_name}_as_loop4_ac_loop8_end
 
@@ -569,7 +569,6 @@ ${prologue(func_name)}
 	cmp ac_idx_next, a_cntg
 	bls .L${func_name}_as_loop4_ac_loop8_start
 
-%if func_name == "bgemv_t_neon_bf16_kernel":
 	b .L${func_name}_as_loop4_ac_loop1_end
 
 .L${func_name}_as_loop4_ac_loop1_start:
@@ -663,56 +662,23 @@ ${prologue(func_name)}
 	cmp ac_idx_next, a_cntg
 	bls .L${func_name}_as_loop4_ac_loop1_start
 
-%endif
 
 .L${func_name}_as_loop4_ac_loop1_reduce:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	ldr a00d, [c_ptr]
-	shll a00v.4s, a00v.4h, #16
-
-	faddp c00v.4s, c00v.4s, c00v.4s
-	faddp c10v.4s, c10v.4s, c10v.4s
-	faddp c20v.4s, c20v.4s, c20v.4s
-	faddp c30v.4s, c30v.4s, c30v.4s
-
-	faddp c00s, c00v.2s
-	faddp c10s, c10v.2s
-	faddp c20s, c20v.2s
-	faddp c30s, c30v.2s
-
-	mov c00v.s[1], c10v.s[0]
-	mov c00v.s[2], c20v.s[0]
-	mov c00v.s[3], c30v.s[0]
-%else:
 	faddp c00v.4s, c00v.4s, c10v.4s
 	faddp c20v.4s, c20v.4s, c30v.4s
 	faddp c00v.4s, c00v.4s, c20v.4s
-	cmp ac_idx, a_cntg
-	bhs .L${func_name}_as_loop4_scale
-
-.L${func_name}_as_loop4_ac_loop1_scalar:
-	ldr b0h, [b_ptr_0], #2
-	ldr a00h, [a_ptr_0], #2
-	ld1 {a00v.h}[2], [a_ptr_1], #2
-	ld1 {a00v.h}[4], [a_ptr_2], #2
-	ld1 {a00v.h}[6], [a_ptr_3], #2
-	bfdot c00v.4s, a00v.8h, b0v.2h[0]
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	blo .L${func_name}_as_loop4_ac_loop1_scalar
-
-.L${func_name}_as_loop4_scale:
 	tbnz output_mode, #1, .L${func_name}_as_loop4_beta
-%endif
-
 	fmul c00v.4s, c00v.4s, alpha_v.s[0]
-%if func_name == "bgemv_t_neon_bf16_kernel":
+.L${func_name}_as_loop4_beta:
+	tbnz output_mode, #0, .L${func_name}_as_loop4_write
+%if opts["out"] == bf16_to_r32_options:
+	ldr a00d, [c_ptr]
+	shll a00v.4s, a00v.4h, #16
 	fmla c00v.4s, a00v.4s, beta_v.s[0]
+.L${func_name}_as_loop4_write:
 	uzp2 c00v.8h, c00v.8h, c00v.8h
 	str c00d, [c_ptr]
 %else:
-.L${func_name}_as_loop4_beta:
-	tbnz output_mode, #0, .L${func_name}_as_loop4_write
 %if opts["separated_streams"]:
 	ldr a00s, [c_ptr]
 	add stream_y_ptr, c_ptr, stream_y_step
@@ -777,8 +743,6 @@ ${prologue(func_name)}
 
 	bls .L${func_name}_as_loop1_ac_loop8_start
 
-	mov ac_idx_next, ac_idx
-
 	b .L${func_name}_as_loop1_ac_loop1_start
 
 .L${func_name}_as_loop1_ac_loop24_start:
@@ -807,14 +771,8 @@ ${prologue(func_name)}
 	bls .L${func_name}_as_loop1_ac_loop24_start
 
 .L${func_name}_as_loop1_ac_loop24_reduce:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	fadd c00v.4s, c00v.4s, c01v.4s
-
-	fadd c00v.4s, c00v.4s, c02v.4s
-%else:
 	fadd c01v.4s, c01v.4s, c02v.4s
 	fadd c00v.4s, c00v.4s, c01v.4s
-%endif
 
 	b .L${func_name}_as_loop1_ac_loop8_end
 
@@ -839,7 +797,6 @@ ${prologue(func_name)}
 
 	b .L${func_name}_as_loop1_ac_loop1_end
 
-%if func_name == "bgemv_t_neon_bf16_kernel":
 .L${func_name}_as_loop1_ac_loop1_start:
 	cmp ac_idx, a_cntg
 	bhs .L${func_name}_as_loop1_ac_loop1_end
@@ -901,50 +858,23 @@ ${prologue(func_name)}
 	cmp ac_idx_next, a_cntg
 	bls .L${func_name}_as_loop1_ac_loop1_start
 
-%else:
-.L${func_name}_as_loop1_ac_loop1_start:
-	cmp ac_idx, a_cntg
-	bhs .L${func_name}_as_loop1_ac_loop1_reduce
-
-	faddp c00v.4s, c00v.4s, c00v.4s
-	faddp c00s, c00v.2s
-
-.L${func_name}_as_loop1_ac_loop1_scalar:
-	ldr b0h, [b_ptr_0], #2
-	ldr a00h, [a_ptr_0], #2
-	bfdot c00v.2s, b0v.4h, a00v.4h
-	add ac_idx, ac_idx, 1
-	cmp ac_idx, a_cntg
-	blo .L${func_name}_as_loop1_ac_loop1_scalar
-
-	b .L${func_name}_as_loop1_ac_loop1_scalar_done
-
-.L${func_name}_as_loop1_ac_loop1_end:
-	cmp ac_idx, a_cntg
-	blo .L${func_name}_as_loop1_ac_loop1_start
-
-%endif
 
 .L${func_name}_as_loop1_ac_loop1_reduce:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	ldr a00h, [c_ptr]
-	shll a00v.4s, a00v.4h, #16
-%endif
-
 	faddp c00v.4s, c00v.4s, c00v.4s
 
 	faddp c00s, c00v.2s
 
-.L${func_name}_as_loop1_ac_loop1_scalar_done:
-%if func_name == "bgemv_t_neon_bf16_kernel":
-	fmul c00s, c00s, alpha_s
-	fmadd c00s, a00s, beta_s, c00s
-	st1 {c00v.h}[1], [c_ptr]
-%else:
 	tbnz output_mode, #1, .L${func_name}_as_loop1_beta
 	fmul c00s, c00s, alpha_s
 .L${func_name}_as_loop1_beta:
 	tbnz output_mode, #0, .L${func_name}_as_loop1_write
+%if opts["out"] == bf16_to_r32_options:
+	ldr a00h, [c_ptr]
+	shll a00v.4s, a00v.4h, #16
+	fmadd c00s, a00s, beta_s, c00s
+.L${func_name}_as_loop1_write:
+	st1 {c00v.h}[1], [c_ptr]
+%else:
 	ldr a00s, [c_ptr]
 	fmadd c00s, a00s, beta_s, c00s
 .L${func_name}_as_loop1_write:
