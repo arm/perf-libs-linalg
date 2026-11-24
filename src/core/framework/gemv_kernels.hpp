@@ -55,6 +55,7 @@ extern "C" {
 	perflibs::linalg::gemv_kernel_t<bf16, bf16, r32,  r32>  sbgemv_n_neon_bf16_kernel;
 	perflibs::linalg::gemv_kernel_t<bf16, bf16, r32,  r32>  sbgemv_n_neon_kernel;
 	perflibs::linalg::gemv_kernel_t<bf16, bf16, r32,  r32>  sbgemv_t_neon_bf16_kernel;
+	perflibs::linalg::gemv_kernel_t<bf16, bf16, r32,  r32>  sbgemv_t_neon_bf16_4col_kernel;
 	perflibs::linalg::gemv_kernel_t<bf16, bf16, r32,  r32>  sbgemv_t_neon_kernel;
 	perflibs::linalg::gemv_kernel_t<r32,  r32,  r32,  r32>  sgemv_t_neon_4x12_kernel;
 
@@ -177,6 +178,9 @@ constexpr gemv_kernel_spec bgemv_t_neon_spec       { &gemv_shim<true,  bf16, bf1
 constexpr gemv_kernel_spec sbgemv_n_neon_spec      { &gemv_shim<false, bf16, bf16,  r32,  r32, sbgemv_n_neon_kernel>,     16, false, value_support::one };
 constexpr gemv_kernel_spec sbgemv_n_neon_bf16_spec { &gemv_shim<false, bf16, bf16,  r32,  r32, sbgemv_n_neon_bf16_kernel>, 16, false, value_support::one };
 constexpr gemv_kernel_spec sbgemv_t_neon_bf16_spec { &gemv_shim<true,  bf16, bf16,  r32,  r32, sbgemv_t_neon_bf16_kernel>, 4, false, value_support::all };
+constexpr gemv_kernel_spec sbgemv_t_neon_bf16_4col_spec {
+	&gemv_shim<true, bf16, bf16, r32, r32, sbgemv_t_neon_bf16_4col_kernel>, 4, false, value_support::all
+};
 constexpr gemv_kernel_spec sbgemv_t_neon_spec      { &gemv_shim<true,  bf16, bf16,  r32,  r32, sbgemv_t_neon_kernel>,      4, false, value_support::not_zero };
 constexpr gemv_kernel_spec sgemv_t_neon_4x12_spec  { &gemv_shim<true,  r32,  r32,   r32,  r32, sgemv_t_neon_4x12_kernel>, 4, false, value_support::not_zero };
 
@@ -312,6 +316,15 @@ gemv_problem_kernel_spec_t<AMatrixType, BMatrixType, CMatrixType, ScalarType> ge
 		 : gemv_n_fallback_spec<a_data_type, b_data_type, c_data_type, ScalarType, ArchitectureSpec>;
 }
 
+PERFLIBS_LINALG_INLINE
+bool prefer_sbgemv_t_neon_4col(kernel_inttype a_cntg, kernel_inttype a_strd,
+                               kernel_inttype max_threads) {
+	constexpr kernel_inttype minimum_a_cntg = 384;
+	constexpr kernel_inttype minimum_elements = 32 * 1024 * 1024; // 64 MiB of BF16
+	return max_threads == 1 && a_strd >= 4 && a_cntg >= minimum_a_cntg &&
+	       a_strd >= iround_div(minimum_elements, a_cntg);
+}
+
 template <typename ProblemContext>
 PERFLIBS_LINALG_INLINE
 auto get_gemv_neon_kernel(const ProblemContext& pctx, kernel_inttype max_threads) {
@@ -358,6 +371,10 @@ auto get_gemv_neon_kernel(const ProblemContext& pctx, kernel_inttype max_threads
 			const auto features = perflibs::machine::cpu_info::get_cpu_features();
 			if (is_cntg_contig(pctx.a)) {
 				if(features.neon_bf16) {
+					if (pctx.a.strd_step() == pctx.a.cntg() &&
+					    prefer_sbgemv_t_neon_4col(pctx.a.cntg(), pctx.a.strd(), max_threads)) {
+						return sbgemv_t_neon_bf16_4col_spec;
+					}
 					return sbgemv_t_neon_bf16_spec;
 				}
 				else {

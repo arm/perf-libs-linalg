@@ -34,11 +34,18 @@ bf16_to_r32_options = {
 functions={
 	"bgemv_t_neon_bf16_kernel": {
 		"in": bf16_options,
-		"out": bf16_to_r32_options
+		"out": bf16_to_r32_options,
+		"separated_streams": False
 	},
 	"sbgemv_t_neon_bf16_kernel": {
 		"in": bf16_options,
-		"out": r32_options
+		"out": r32_options,
+		"separated_streams": False
+	},
+	"sbgemv_t_neon_bf16_4col_kernel": {
+		"in": bf16_options,
+		"out": r32_options,
+		"separated_streams": True
 	}
 }
 %>
@@ -64,6 +71,10 @@ a_ptr_2     .req x14
 a_ptr_3     .req x15
 b_ptr_0     .req x16
 output_mode .req w17
+
+stream_a_step .req x19
+stream_y_step .req x20
+stream_y_ptr  .req x21
 
 ${vreg("alpha_", 0)}
 ${vreg("beta_", 1)}
@@ -100,7 +111,7 @@ ${vreg("b2", 28)}
 
 %for func_name, opts in functions.items():
 ${prologue(func_name)}
-%if func_name == "sbgemv_t_neon_bf16_kernel":
+%if func_name != "bgemv_t_neon_bf16_kernel":
 	// Set bit 0 when beta == 0 to skip loading Y and accumulating beta * Y.
 	// Set bit 1 when alpha == 1 to skip multiplying the dot product by alpha.
 	fmov output_mode, alpha_s
@@ -111,6 +122,8 @@ ${prologue(func_name)}
 	cset w16, eq
 	orr output_mode, w16, output_mode, lsl #1
 
+%endif
+%if func_name == "sbgemv_t_neon_bf16_kernel":
 	cmp a_cntg, #8
 	blo .L${func_name}_as_loop4_entry
 	cmp a_strd, #8
@@ -385,6 +398,12 @@ ${prologue(func_name)}
 	shll beta_v.4s, beta_v.4h, #16
 %endif
 
+%if opts["separated_streams"]:
+	// For q = floor(output_count / 4), Y advances 4*q bytes and A advances 2*q*lda bytes.
+	bic stream_y_step, a_strd, #3
+	lsr stream_a_step, stream_y_step, #1
+	mul stream_a_step, lda, stream_a_step
+%endif
 	// Branch to the output-group test.
 	mov as_idx, 0
 	b .L${func_name}_as_loop4_end
@@ -396,10 +415,17 @@ ${prologue(func_name)}
 	mov b_ptr_0, b_ptr
 
 	mov a_ptr_0, a_ptr
+%if opts["separated_streams"]:
+	add a_ptr_1, a_ptr,   stream_a_step
+	add a_ptr_2, a_ptr,   stream_a_step, lsl #1
+	add a_ptr_3, a_ptr_1, stream_a_step, lsl #1
+	add a_ptr,   a_ptr,   lda, lsl #1
+%else:
 	add a_ptr_1, a_ptr,   lda, lsl  ${opts["in"]["shift"]}
 	add a_ptr_2, a_ptr,   lda, lsl  ${opts["in"]["shift"]+1}
 	add a_ptr_3, a_ptr_1, lda, lsl  ${opts["in"]["shift"]+1}
 	add a_ptr,   a_ptr,   lda, lsl  ${opts["in"]["shift"]+2}
+%endif
 
 .L${func_name}_as_loop4_zero_accumulators:
 	movi c00v.16b, #0
@@ -687,17 +713,40 @@ ${prologue(func_name)}
 %else:
 .L${func_name}_as_loop4_beta:
 	tbnz output_mode, #0, .L${func_name}_as_loop4_write
+%if opts["separated_streams"]:
+	ldr a00s, [c_ptr]
+	add stream_y_ptr, c_ptr, stream_y_step
+	ld1 {a00v.s}[1], [stream_y_ptr], stream_y_step
+	ld1 {a00v.s}[2], [stream_y_ptr], stream_y_step
+	ld1 {a00v.s}[3], [stream_y_ptr]
+%else:
 	ldr a00q, [c_ptr]
+%endif
 	fmla c00v.4s, a00v.4s, beta_v.s[0]
 .L${func_name}_as_loop4_write:
+%if opts["separated_streams"]:
+	str c00s, [c_ptr]
+	add stream_y_ptr, c_ptr, stream_y_step
+	st1 {c00v.s}[1], [stream_y_ptr], stream_y_step
+	st1 {c00v.s}[2], [stream_y_ptr], stream_y_step
+	st1 {c00v.s}[3], [stream_y_ptr]
+%else:
 	str c00q, [c_ptr]
 %endif
-	add c_ptr, c_ptr, ${opts["out"]["vector_load_bytes"]}
+%endif
+	add c_ptr, c_ptr, ${opts["out"]["bytes"] if opts["separated_streams"] else opts["out"]["vector_load_bytes"]}
 
 .L${func_name}_as_loop4_end:
 	add as_idx_next, as_idx, 4
 	cmp as_idx_next, a_strd
 	bls .L${func_name}_as_loop4_start
+%if opts["separated_streams"]:
+	// The pointers now address column q. The one-column tail starts at 4*q.
+	add a_ptr, a_ptr, stream_a_step, lsl #1
+	add a_ptr, a_ptr, stream_a_step
+	add c_ptr, c_ptr, stream_y_step, lsl #1
+	add c_ptr, c_ptr, stream_y_step
+%endif
 
 	b .L${func_name}_as_loop1_end
 
