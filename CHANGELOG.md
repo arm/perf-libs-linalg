@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Improve IMATADD, OMATADD, IMATCOPY and OMATCOPY performance.
 - Improve Neon performance for CROT and ZROT.
 - Enable SVE kernels for DOT, CROT, ZROT and WAXPBY.
+- Reduce temporary workspace for SYRK and HERK.
 
 ### Fixed
 

@@ -43,9 +43,12 @@ public:
 		const auto kspec        = spec.kernel_spec;
 		using kernel_value_type = typename decltype(kspec)::value_type;
 
+		const kernel_inttype b_unroll     = kspec.b_interleave_spec.strd_unroll * kspec.b_interleave_spec.strd_interleave();
+		const kernel_inttype b_block_size = min(pctx_local.b.strd(), b_unroll);
+
 		const kernel_inttype a_buf_sz    = spec.a_convert.elements_required(pctx_local.a.cntg(), pctx_local.a.strd());
-		const kernel_inttype b_buf_sz    = spec.b_convert.elements_required(pctx_local.a.cntg(), pctx_local.b.strd());
-		const kernel_inttype c_buf_sz    = pctx_local.c.cntg() * pctx_local.c.strd();
+		const kernel_inttype b_buf_sz    = spec.b_convert.elements_required(pctx_local.b.cntg(), b_block_size);
+		const kernel_inttype c_buf_sz    = pctx_local.c.cntg() * min(pctx_local.c.strd(), b_unroll);
 		const kernel_inttype buffer_size = a_buf_sz + b_buf_sz + c_buf_sz;
 		auto buffer                      = get_memory<kernel_value_type>(buffer_size);
 
@@ -55,14 +58,13 @@ public:
 
 
 		const kernel_inttype a_unroll = kspec.a_interleave_spec.strd_unroll * kspec.a_interleave_spec.strd_interleave();
-		const kernel_inttype b_unroll = kspec.b_interleave_spec.strd_unroll * kspec.b_interleave_spec.strd_interleave();
 
 		auto driver =
-			pack             { a_matrix, a_buf	, spec.a_convert,
+			pack             { a_matrix, a_buf, spec.a_convert,
 			tri_resident     { c_matrix, b_strd, pctx_local.c.is_lower(), b_unroll, a_unroll,
 			pack             { b_matrix, b_buf, spec.b_convert,
 			partial_separate { kspec.a_interleave_spec.strd_unroll, kspec.b_interleave_spec.strd_unroll,
-				//when process rectangular sectoins of matrix, then just use the normal gemm
+				// Use the normal GEMM kernel for rectangular sections.
 				kernel_exec  { kspec.kernel, kspec.apply_beta },
 
 				//when processing triangular sections then wrap the gemm in a copy
