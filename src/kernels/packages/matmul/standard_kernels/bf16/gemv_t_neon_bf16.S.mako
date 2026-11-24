@@ -37,6 +37,11 @@ functions={
 		"out": bf16_to_r32_options,
 		"separated_streams": False
 	},
+	"bgemv_t_neon_bf16_4col_kernel": {
+		"in": bf16_options,
+		"out": bf16_to_r32_options,
+		"separated_streams": True
+	},
 	"sbgemv_t_neon_bf16_kernel": {
 		"in": bf16_options,
 		"out": r32_options,
@@ -416,10 +421,15 @@ ${prologue(func_name)}
 .L${func_name}_as_loop_preamble:
 
 %if opts["separated_streams"]:
-	// For q = floor(output_count / 4), Y advances 4*q bytes and A advances 2*q*lda bytes.
+	// The streams are floor(output_count / 4) columns apart.
 	bic stream_y_step, a_strd, #3
+%if opts["out"] == bf16_to_r32_options:
+	lsr stream_y_step, stream_y_step, #1
+	mul stream_a_step, lda, stream_y_step
+%else:
 	lsr stream_a_step, stream_y_step, #1
 	mul stream_a_step, lda, stream_a_step
+%endif
 %endif
 	// Branch to the output-group test.
 	mov as_idx, 0
@@ -672,12 +682,28 @@ ${prologue(func_name)}
 .L${func_name}_as_loop4_beta:
 	tbnz output_mode, #0, .L${func_name}_as_loop4_write
 %if opts["out"] == bf16_to_r32_options:
+%if opts["separated_streams"]:
+	ldr a00h, [c_ptr]
+	add stream_y_ptr, c_ptr, stream_y_step
+	ld1 {a00v.h}[1], [stream_y_ptr], stream_y_step
+	ld1 {a00v.h}[2], [stream_y_ptr], stream_y_step
+	ld1 {a00v.h}[3], [stream_y_ptr]
+%else:
 	ldr a00d, [c_ptr]
+%endif
 	shll a00v.4s, a00v.4h, #16
 	fmla c00v.4s, a00v.4s, beta_v.s[0]
 .L${func_name}_as_loop4_write:
 	uzp2 c00v.8h, c00v.8h, c00v.8h
+%if opts["separated_streams"]:
+	str c00h, [c_ptr]
+	add stream_y_ptr, c_ptr, stream_y_step
+	st1 {c00v.h}[1], [stream_y_ptr], stream_y_step
+	st1 {c00v.h}[2], [stream_y_ptr], stream_y_step
+	st1 {c00v.h}[3], [stream_y_ptr]
+%else:
 	str c00d, [c_ptr]
+%endif
 %else:
 %if opts["separated_streams"]:
 	ldr a00s, [c_ptr]
