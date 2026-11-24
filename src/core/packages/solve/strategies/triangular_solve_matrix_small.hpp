@@ -32,8 +32,6 @@ public:
 	requires spec::has_get_spec<spec::strategy_tag<triangular_solve_matrix_large>, ProblemContext>
 	PERFLIBS_LINALG_INLINE
 	bool operator() (const ProblemContext& pctx) const {
-		using architecture_spec_type = typename ProblemContext::architecture_spec_type;
-
 		if( !this->can_compute(pctx) ) return false;
 
 		// As we only get the kernel from the spec, we use triangular_solve_matrix_large at the moment
@@ -42,7 +40,7 @@ public:
 		const bool is_lside = pctx.b.cntg_step() == 1;
 
 		scale(pctx.alpha, pctx.b);
-		auto driver = triangular_solve_resident{ 4, is_lside, gemm_exec<architecture_spec_type>{},
+		auto driver = triangular_solve_resident{ 4, is_lside, gemm_exec{ pctx.architecture_spec },
 		                                         trsm_kernel_exec{ spec.kernel } };
 
 		driver(pctx.a, pctx.b);

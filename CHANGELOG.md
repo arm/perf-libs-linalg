@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fix integer overflow in ILP64 ROTM.
 - Prevent spurious parameter errors in TRSV.
 - Respect thread throttling in parallel POTRF.
+- Preserve system-specific tuning in nested GEMM calls.
 - Allow XERBLA overrides on macOS and Windows.
 
 ## [26.07]

@@ -16,8 +16,11 @@ namespace perflibs::linalg {
 
 template<typename ArchitectureSpec>
 class gemm_exec {
+	ArchitectureSpec architecture_spec_;
+
 public:
-	gemm_exec(ArchitectureSpec=ArchitectureSpec { }) { }
+	gemm_exec(ArchitectureSpec architecture_spec = ArchitectureSpec { })
+		: architecture_spec_ { architecture_spec } { }
 
 	template <typename AMatrixType, typename BMatrixType, typename CMatrixType, typename ScalarType>
 	PERFLIBS_LINALG_INLINE
@@ -46,7 +49,7 @@ public:
 				         to_general_matrix(c),
 				alpha, beta
 			},
-			ArchitectureSpec { }
+			architecture_spec_
 		};
 
 		compute(pctx);
