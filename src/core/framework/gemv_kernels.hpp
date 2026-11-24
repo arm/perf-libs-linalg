@@ -176,7 +176,7 @@ constexpr gemv_kernel_spec bgemv_t_neon_spec       { &gemv_shim<true,  bf16, bf1
 
 constexpr gemv_kernel_spec sbgemv_n_neon_spec      { &gemv_shim<false, bf16, bf16,  r32,  r32, sbgemv_n_neon_kernel>,     16, false, value_support::one };
 constexpr gemv_kernel_spec sbgemv_n_neon_bf16_spec { &gemv_shim<false, bf16, bf16,  r32,  r32, sbgemv_n_neon_bf16_kernel>, 16, false, value_support::one };
-constexpr gemv_kernel_spec sbgemv_t_neon_bf16_spec { &gemv_shim<true,  bf16, bf16,  r32,  r32, sbgemv_t_neon_bf16_kernel>, 4, false, value_support::not_zero };
+constexpr gemv_kernel_spec sbgemv_t_neon_bf16_spec { &gemv_shim<true,  bf16, bf16,  r32,  r32, sbgemv_t_neon_bf16_kernel>, 4, false, value_support::all };
 constexpr gemv_kernel_spec sbgemv_t_neon_spec      { &gemv_shim<true,  bf16, bf16,  r32,  r32, sbgemv_t_neon_kernel>,      4, false, value_support::not_zero };
 constexpr gemv_kernel_spec sgemv_t_neon_4x12_spec  { &gemv_shim<true,  r32,  r32,   r32,  r32, sgemv_t_neon_4x12_kernel>, 4, false, value_support::not_zero };
 
