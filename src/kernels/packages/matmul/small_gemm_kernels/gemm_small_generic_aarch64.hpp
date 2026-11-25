@@ -7,20 +7,29 @@
 #define GEMM_SMALL_GENERIC_AARCH64_HPP
 
 #include "framework/linalg_blas_types.hpp"
-#include "perflibs_complex.hpp"
-#include "gemm_small_framework.hpp"
 
 namespace perflibs::gemm {
 
-void sgemm_small_generic_aarch64(const kernel_inttype max_threads,
-                                 const linalg::perflibs_trans transa, const linalg::perflibs_trans transb, kernel_inttype m, kernel_inttype n, kernel_inttype k,
-                                 float alpha, const float *a, kernel_inttype lda,
-                                 const float *b, kernel_inttype ldb, float beta,
-                                 float *c, kernel_inttype ldc);
+// Serial rectangles with original matrix strides. The caller supplies nonzero M, N and K.
+void sgemm_unpacked_nn_12x4(
+	linalg::perflibs_trans transa, linalg::perflibs_trans transb, kernel_inttype m, kernel_inttype n, kernel_inttype k,
+	float alpha, const float* a, kernel_inttype lda,
+	const float* b, kernel_inttype ldb, float beta, float* c, kernel_inttype ldc);
 
-template<typename FloatType>
-kfunc_t<FloatType> *get_kernel_generic(trans_t trans_opt, l_order_t loop_o, kernel_inttype rblock_m, kernel_inttype rblock_n,
-                                       kernel_inttype rblock_k, FloatType alpha, FloatType beta);
+void sgemm_unpacked_nt_12x4(
+	linalg::perflibs_trans transa, linalg::perflibs_trans transb, kernel_inttype m, kernel_inttype n, kernel_inttype k,
+	float alpha, const float* a, kernel_inttype lda,
+	const float* b, kernel_inttype ldb, float beta, float* c, kernel_inttype ldc);
+
+void sgemm_unpacked_tn_5x3(
+	linalg::perflibs_trans transa, linalg::perflibs_trans transb, kernel_inttype m, kernel_inttype n, kernel_inttype k,
+	float alpha, const float* a, kernel_inttype lda,
+	const float* b, kernel_inttype ldb, float beta, float* c, kernel_inttype ldc);
+
+void sgemm_unpacked_tt_4x12(
+	linalg::perflibs_trans transa, linalg::perflibs_trans transb, kernel_inttype m, kernel_inttype n, kernel_inttype k,
+	float alpha, const float* a, kernel_inttype lda,
+	const float* b, kernel_inttype ldb, float beta, float* c, kernel_inttype ldc);
 
 // NN implementation with a 12-by-6 main tile and its own remainder handling.
 void sgemm_unpacked_nn_12x6(
@@ -28,6 +37,6 @@ void sgemm_unpacked_nn_12x6(
 	float alpha, const float* a, kernel_inttype lda,
 	const float* b, kernel_inttype ldb, float beta, float* c, kernel_inttype ldc);
 
-}
+} // namespace perflibs::gemm
 
-#endif // ifndef GEMM_SMALL_GENERIC_AARCH64_HPP
+#endif // GEMM_SMALL_GENERIC_AARCH64_HPP

@@ -110,6 +110,8 @@ class CPPWriter:
                 return value
             case Cases(cases, default, _):
                 return self.cases(cases, default)
+            case KernelSpec("unpacked_matmul"):
+                return "get_spec_system(gemm_kernel_tag { unpacked, strat_tag }, pctx, system)"
             case KernelSpec("gemm", params):
                  tag_params =  f", {params}" if params else ""
                  return f"get_spec_system(gemm_kernel_tag {{ interleaved, strat_tag{tag_params} }}, pctx, system)"

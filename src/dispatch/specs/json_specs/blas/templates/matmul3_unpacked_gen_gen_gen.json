@@ -1,0 +1,23 @@
+[
+	{
+		"routine": "matmul3_unpacked_gen_gen_gen",
+		"datatype": [
+			"r32",
+			"c32"
+		],
+		"target": "generic_aarch64",
+		"strategy_tag": "matmul3_unpacked",
+		"problem_context_base": "matmul3<general_matrix<matrix_base<const {0}>>, general_matrix<matrix_base<const {1}>>, general_matrix<matrix_base<{2}>>, {3}>",
+		"tuned_routine_spec": {
+			"kernel_spec": {
+				"kernel_name": "unpacked_matmul",
+				"type": "kernel_spec"
+			},
+			"max_threads": {
+				"type": "kernel_inttype",
+				"default": 1
+			}
+		},
+		"package": "matmul"
+	}
+]

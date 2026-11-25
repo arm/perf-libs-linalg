@@ -12,6 +12,7 @@
 #include "spec/problem_context.hpp"
 
 #include "kernel_specs/matmul3_kernels.hpp"
+#include "kernel_specs/matmul3_unpacked_kernels.hpp"
 #include "kernel_specs/interleave_kernels.hpp"
 
 #include "framework/which.hpp"

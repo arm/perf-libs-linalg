@@ -28,6 +28,15 @@ template<typename ProblemContext> PERFLIBS_LINALG_INLINE kernel_inttype syr2k_ld
 	return is_cntg_contig(pc.a) ? pc.b.strd_step() : pc.b.cntg_step();
 }
 
+// BLAS storage: one contiguous axis and positive strides in A/B, column-major C.
+template<typename... Types>
+PERFLIBS_LINALG_INLINE
+bool is_blas_layout(const matmul::matmul3<Types...>& pctx) {
+	return ((pctx.a.cntg_step() == 1 && pctx.a.strd_step() >= 1) || (pctx.a.strd_step() == 1 && pctx.a.cntg_step() >= 1))
+	    && ((pctx.b.cntg_step() == 1 && pctx.b.strd_step() >= 1) || (pctx.b.strd_step() == 1 && pctx.b.cntg_step() >= 1))
+	    &&  (pctx.c.cntg_step() == 1 && pctx.c.strd_step() >= 1);
+}
+
 template<typename ProblemContext>
 kernel_inttype gemm_lda(const ProblemContext& pctx) {
 	if(is_cntg_contig(pctx.a) || pctx.b.cntg() == 1) {

@@ -66,6 +66,8 @@ def generate_tuned_spec(routine, is_live):
                     return Decl(key, f"{kernel_name}_kernel_t<{a_kernel_type}, {b_kernel_type}>*")
                 case {"type": "kernel", "kernel_name": kernel_name}:
                     return Decl(key, f"{kernel_name}_kernel_t<{a_kernel_type}, {b_kernel_type}, {c_kernel_type}>*")
+                case {"type": "kernel_spec", "kernel_name": "unpacked_matmul"}:
+                    return Decl(key, f"unpacked_matmul_kernel_spec<{a_type}, {b_type}, {c_type}>")
                 case {"type": "kernel_spec", "kernel_name": "gemm"}:
                     kernel_type = f"interleave_matmul_kernel_spec<{a_type}, {b_type}, {c_type}>"
                     return Decl(key, kernel_type)
@@ -119,7 +121,7 @@ def generate_tuned_spec(routine, is_live):
     matrix_using = ""
 
     for k, v in spec.items():
-          if "type" in v and v["type"] == "kernel_spec":
+          if v.get("type") == "kernel_spec" and v.get("kernel_name") == "gemm":
                tag = f"{v['tag']}_" if "tag" in v else ""
                matrix_using = """
 	using a_matrix_type = typename problem_context_type::a_matrix_type;
@@ -178,6 +180,7 @@ def main():
 #include <framework/scal_kernels.hpp>
 #include <framework/trsv_kernels.hpp>
 #include <kernel_specs/matmul3_kernels.hpp>
+#include <kernel_specs/matmul3_unpacked_kernel_spec.hpp>
 #include <framework/gemv_kernels.hpp>
 #include <framework/trsm_kernels.hpp>
 #include <framework/dot_kernels.hpp>

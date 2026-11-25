@@ -83,9 +83,7 @@ public:
 			return false;
 		}
 
-		return ( ( pctx.a.cntg_step() == 1 && pctx.a.strd_step() >= 1 ) || ( pctx.a.strd_step() == 1 && pctx.a.cntg_step() >= 1 ) )
-		    && ( ( pctx.b.cntg_step() == 1 && pctx.b.strd_step() >= 1 ) || ( pctx.b.strd_step() == 1 && pctx.b.cntg_step() >= 1 ) )
-		    &&   ( pctx.c.cntg_step() == 1 && pctx.c.strd_step() >= 1 )
+		return is_blas_layout(pctx)
 		    && pctx.beta_zero_mode == zero_mode::set
 		    // BLAS interface cannot encode conjugate non-transpose cases.
 		    && !( (gemm_transa(pctx) == 'N' && pctx.a.is_conj())

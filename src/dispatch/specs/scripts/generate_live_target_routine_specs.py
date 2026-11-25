@@ -38,6 +38,8 @@ def generate_live_target_routine_source(routine, pkg):
                     return "get_spec(batch_interleave_gemm_kernel_tag { strat_tag }, pctx)"
                 case Kernel(kernel_name):
                     return f"get_{kernel_name}_kernel(strat_tag, pctx)"
+                case KernelSpec("unpacked_matmul"):
+                    return "get_spec(gemm_kernel_tag { unpacked, strat_tag }, pctx)"
                 case KernelSpec("gemm", params):
                     tag_params =  f", {params}" if params else ""
                     return f"get_spec(gemm_kernel_tag {{ interleaved, strat_tag{tag_params} }}, pctx)"

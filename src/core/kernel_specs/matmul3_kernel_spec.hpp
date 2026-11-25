@@ -14,7 +14,8 @@
 namespace perflibs::linalg {
 
 enum class gemm_kernel_types {
-	interleaved
+	interleaved,
+	unpacked
 }; // enum class gemm_kernel_types
 
 
@@ -24,6 +25,9 @@ using gemm_kernel_types_constant = std::integral_constant<gemm_kernel_types, Whi
 using interleaved_t = gemm_kernel_types_constant<gemm_kernel_types::interleaved>;
 
 constexpr interleaved_t interleaved;
+
+using unpacked_t = gemm_kernel_types_constant<gemm_kernel_types::unpacked>;
+constexpr unpacked_t unpacked;
 
 
 template<gemm_kernel_types KernelType, typename StrategyTag>

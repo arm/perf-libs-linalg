@@ -10,6 +10,7 @@
 #include "spec/problem_context.hpp"
 
 #include "kernel_specs/matmul3_kernels.hpp"
+#include "kernel_specs/matmul3_unpacked_kernels.hpp"
 #include "kernel_specs/interleave_kernels.hpp"
 
 #include "packages/batch_interleave/matmul/kernels/trmm_kernels.hpp"
