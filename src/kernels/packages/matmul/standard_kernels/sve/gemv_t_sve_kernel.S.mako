@@ -113,6 +113,8 @@ ACC_REG_${r}_q .req q${6 + NUM_PRELOAD + r}
 
 <%def name="gemv(p, is_complex, conjugate=False)">
 <% native_beta = p == "s" and not is_complex %>
+## Add a two-column remainder block for real FP32 to share X loads.
+<% column_progression = [12, 8, 4, 2, 1] if p == "s" and not is_complex else NUM_COLUMN_PROGRESSION %>
 
 ALPHA_z .req z0
 ALPHA_v .req v0
@@ -211,7 +213,7 @@ else:
 % if native_beta:
 .L${original_func_name_0}_entry:
 % endif
-% for NUM_COLUMNS in NUM_COLUMN_PROGRESSION:
+% for NUM_COLUMNS in column_progression:
     <% func_name = original_func_name_0 + "_columns_" + str(NUM_COLUMNS) %>
 
 
@@ -365,7 +367,7 @@ else:
     cmp ISCRATCH_0, #${NUM_COLUMNS}
     bge .L${func_name}_row_loop
 
-% endfor ## % for NUM_COLUMNS in NUM_COLUMN_PROGRESSION:
+% endfor ## % for NUM_COLUMNS in column_progression:
 
 % if native_beta:
   b .L${entry_name}_cleanup
