@@ -73,7 +73,7 @@ auto get_spec_system(gemm_kernel_tag<gemm_kernel_types::unpacked, StrategyTag>,
 		if (!is_blas_layout(pctx) || pctx.c.is_conj()) return kernel_spec{};
 
 		if constexpr (std::same_as<value_type, r32>) {
-			if (ta == 'N') return tb == 'N' ? sgemm_unpacked_nn_12x4_spec : sgemm_unpacked_nt_12x4_spec;
+			if (ta == 'N') return tb == 'N' ? sgemm_unpacked_nn_12x6_spec : sgemm_unpacked_nt_12x4_spec;
 			return tb == 'N' ? sgemm_unpacked_tn_5x3_spec : sgemm_unpacked_tt_4x12_spec;
 		} else {
 			// Conjugation without transpose cannot be represented by these kernels.
