@@ -22,7 +22,6 @@ public:
 	PERFLIBS_LINALG_INLINE
 	bool operator()(const ProblemContext& pctx) const {
 		using scalar_type = typename ProblemContext::scalar_type;
-		using real_type   = remove_complex_t<scalar_type>;
 
 		const auto spec = get_spec(spec::strategy_tag<l2_norm_strategy>{}, pctx);
 
@@ -60,7 +59,8 @@ public:
 				// Store per-thread partial results as a scalar (the kernel returns the
 				// partial norm of its chunk, which we then combine safely).
 				const auto split = make_parallel_split(n, 1, spec.max_threads, n);
-				dyn_array<real_type, 224> partial_results(split.threads);
+				using result_type = decltype(spec.kernel(n, x, incx));
+				dyn_array<result_type, 224> partial_results(split.threads);
 
 				parallel(split.threads, [&](kernel_inttype thread_num) {
 					const auto [start, work] = work_distribution(thread_num, split, 1);
@@ -68,7 +68,7 @@ public:
 					partial_results[thread_num] =
 						spec.kernel(thread_work.cntg(), thread_work.data(), thread_work.cntg_step());
 				});
-				l2_norm_accumulator<real_type> acc;
+				l2_norm_accumulator<scalar_type> acc;
 				for (kernel_inttype i = 0; i < split.threads; ++i) {
 					acc.add(partial_results[i]);
 				}

@@ -19,7 +19,10 @@ PERFLIBS_LINALG_INLINE
 RealType nrm2(const IntType *n, const T *x, const IntType *incx) {
 
 	if (*n < 1) return RealType(0);
-	if (*n == 1) return static_cast<RealType>(std::abs(x[0]));
+	if (*n == 1) {
+		using compute_type = promote_t<T, double>;
+		return static_cast<RealType>(std::abs(static_cast<compute_type>(x[0])));
+	}
 
 	RealType out;
 	// The fallback kernel expects a pointer to the first element of the vector,

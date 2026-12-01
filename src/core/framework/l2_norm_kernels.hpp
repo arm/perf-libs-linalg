@@ -17,7 +17,7 @@
 namespace perflibs::linalg {
 
 template<typename T>
-using l2_norm_kernel_t = remove_complex_t<T> (kernel_inttype n, const T *x, const kernel_inttype incx);
+using l2_norm_kernel_t = double (kernel_inttype n, const T *x, const kernel_inttype incx);
 
 namespace {
 
@@ -45,9 +45,9 @@ struct l2_norm_scale_constants<double> {
 
 template<typename T>
 PERFLIBS_LINALG_INLINE
-real_type<T> l2_norm_combine(real_type<T> ssq_sml, real_type<T> ssq_med, real_type<T> ssq_big) {
-	using real_type_t      = real_type<T>;
-	using scale_constants  = l2_norm_scale_constants<real_type_t>;
+double l2_norm_combine(double ssq_sml, double ssq_med, double ssq_big) {
+	using real_type_t      = double;
+	using scale_constants  = l2_norm_scale_constants<real_type<T>>;
 	constexpr real_type_t one  = 1;
 	constexpr real_type_t zero = 0;
 
@@ -80,14 +80,14 @@ real_type<T> l2_norm_combine(real_type<T> ssq_sml, real_type<T> ssq_med, real_ty
 
 template<typename T>
 struct l2_norm_accumulator {
-	using real_type_t = real_type<T>;
+	using real_type_t = double;
 	real_type_t ssq_sml {};
 	real_type_t ssq_med {};
 	real_type_t ssq_big {};
 	PERFLIBS_LINALG_INLINE
 	void add(real_type_t x) { // only applicable for real positive values (norms)
 		// Combine per-thread partial norms using safe scaling
-		using scale_constants = l2_norm_scale_constants<real_type_t>;
+		using scale_constants = l2_norm_scale_constants<real_type<T>>;
 		constexpr real_type_t zero = 0;
 		if (x > scale_constants::TR_BIG) {
 			auto temp = x * scale_constants::SCALE_BIG;
@@ -122,13 +122,13 @@ struct l2_norm_accumulator {
 
 	PERFLIBS_LINALG_INLINE
 	real_type_t finish() const {
-		return l2_norm_combine<real_type_t>(this->ssq_sml, this->ssq_med, this->ssq_big);
+		return l2_norm_combine<T>(this->ssq_sml, this->ssq_med, this->ssq_big);
 	}
 };
 
 template <typename T>
 PERFLIBS_LINALG_INLINE
-real_type<T> l2_norm_fallback(kernel_inttype n, const T *x, const kernel_inttype incx) {
+double l2_norm_fallback(kernel_inttype n, const T *x, const kernel_inttype incx) {
 	constexpr kernel_inttype N_UNROLL = 8;
 	l2_norm_accumulator<T> acc;
 	kernel_inttype i = 0;
@@ -162,8 +162,20 @@ namespace perflibs {
 template<typename T>
 linalg::l2_norm_kernel_t<T> l2_norm_neon_kernel;
 
+template<>
+double l2_norm_neon_kernel<float>(kernel_inttype n, const float *x, const kernel_inttype incx);
+
+template<>
+double l2_norm_neon_kernel<complex_float>(kernel_inttype n, const complex_float *x, const kernel_inttype incx);
+
 template<typename T>
 linalg::l2_norm_kernel_t<T> l2_norm_sve_kernel;
+
+template<>
+double l2_norm_sve_kernel<float>(kernel_inttype n, const float *x, const kernel_inttype incx);
+
+template<>
+double l2_norm_sve_kernel<complex_float>(kernel_inttype n, const complex_float *x, const kernel_inttype incx);
 
 } // end namespace perflibs
 
