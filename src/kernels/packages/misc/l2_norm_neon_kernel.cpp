@@ -12,42 +12,18 @@
 
 namespace perflibs {
 
-template<typename T>
-using real_type = typename perflibs::remove_complex_t<T>;
-
-template<typename T>
-struct vec_type;
-
-template<>
-struct vec_type<double> {
-	using type            = float64x2_t;
-	using type_batch      = float64x2x2_t;
-	using type_batch_mask = uint64x2x2_t;
-};
-
-template<typename T>
-using vec_type_t  = typename vec_type<T>::type;
-template<typename T>
-using vec_batch_t = typename vec_type<T>::type_batch;
-template<typename T>
-using vec_mask_t  = typename vec_type<T>::type_batch_mask;
-
-template<typename T>
 struct l2_norm_scale_constants_vec {
-	vec_type_t<T> TR_SMALL;
-	vec_type_t<T> TR_BIG;
-	vec_type_t<T> SCALE_SMALL;
-	vec_type_t<T> SCALE_BIG;
+	float64x2_t TR_SMALL;
+	float64x2_t TR_BIG;
+	float64x2_t SCALE_SMALL;
+	float64x2_t SCALE_BIG;
 };
 
-template<typename T>
-inline void l2_norm_step_vec(vec_batch_t<real_type<T>> xis_batch, vec_type_t<real_type<T>> &ssq_sml, vec_type_t<real_type<T>> &ssq_med, vec_type_t<real_type<T>> &ssq_big,
-                          const l2_norm_scale_constants_vec<real_type<T>> &scale_constants) {
-	using real_type_t = real_type<T>;
-
-	vec_mask_t<real_type_t> mask_big;
-	vec_mask_t<real_type_t> mask_sml;
-	vec_mask_t<real_type_t> mask_med;
+inline void l2_norm_step_vec(float64x2x2_t xis_batch, float64x2_t &ssq_sml, float64x2_t &ssq_med, float64x2_t &ssq_big,
+                             const l2_norm_scale_constants_vec &scale_constants) {
+	uint64x2x2_t mask_big;
+	uint64x2x2_t mask_sml;
+	uint64x2x2_t mask_med;
 
 	#pragma GCC unroll 2
 	for (kernel_inttype i = 0; i < 2; i++) {
@@ -87,27 +63,24 @@ inline void l2_norm_step_vec(vec_batch_t<real_type<T>> xis_batch, vec_type_t<rea
 	}
 }
 
+// A double can hold the sum of squared float components for any supported length.
 static double norm_float_components(const float *values, size_t count) {
-	using limits = linalg::l2_norm_scale_constants<float>;
-	const l2_norm_scale_constants_vec<double> scales {
-		vdupq_n_f64(limits::TR_SMALL), vdupq_n_f64(limits::TR_BIG),
-		vdupq_n_f64(limits::SCALE_SMALL), vdupq_n_f64(limits::SCALE_BIG)
-	};
-	auto small = vdupq_n_f64(0);
-	auto medium = vdupq_n_f64(0);
-	auto big = vdupq_n_f64(0);
+	auto low = vdupq_n_f64(0);
+	auto high = vdupq_n_f64(0);
 	size_t i = 0;
-	for (; count - i >= 4; i += 4) {
+	for (; i + 4 <= count; i += 4) {
 		auto v = vld1q_f32(values + i);
-		float64x2x2_t batch {{vcvt_f64_f32(vget_low_f32(v)), vcvt_high_f64_f32(v)}};
-		l2_norm_step_vec<double>(batch, small, medium, big, scales);
+		auto lo = vcvt_f64_f32(vget_low_f32(v));
+		auto hi = vcvt_high_f64_f32(v);
+		low = vfmaq_f64(low, lo, lo);
+		high = vfmaq_f64(high, hi, hi);
 	}
-	linalg::l2_norm_accumulator<float> acc;
-	acc.ssq_sml = vaddvq_f64(small);
-	acc.ssq_med = vaddvq_f64(medium);
-	acc.ssq_big = vaddvq_f64(big);
-	for (; i < count; ++i) acc.complex_add(values[i]);
-	return acc.finish();
+	double sum = vaddvq_f64(vaddq_f64(low, high));
+	for (; i < count; ++i) {
+		double v = values[i];
+		sum += v * v;
+	}
+	return std::sqrt(sum);
 }
 
 template<>
@@ -125,13 +98,11 @@ double l2_norm_neon_kernel<complex_float>(kernel_inttype n, const complex_float 
 template<typename T>
 double l2_norm_neon_kernel(kernel_inttype n, const T *x, const kernel_inttype incx) {
 	PERFLIBS_ASSERT(incx == 1);
-	using real_type_t = real_type<T>;
-	using vec_t = vec_type_t<real_type_t>;
 
-	constexpr real_type_t zero { 0.0 };
-	using scale_constants_scalar = linalg::l2_norm_scale_constants<real_type_t>;
+	constexpr double zero { 0.0 };
+	using scale_constants_scalar = linalg::l2_norm_scale_constants<double>;
 	// Expand scale constants to vector type
-	l2_norm_scale_constants_vec<real_type_t> scale_constants = {
+	l2_norm_scale_constants_vec scale_constants = {
 		linalg::simd::dup(scale_constants_scalar::TR_SMALL),
 		linalg::simd::dup(scale_constants_scalar::TR_BIG),
 		linalg::simd::dup(scale_constants_scalar::SCALE_SMALL),
@@ -142,9 +113,9 @@ double l2_norm_neon_kernel(kernel_inttype n, const T *x, const kernel_inttype in
 	constexpr kernel_inttype vec_size = 16 / sizeof(T);
 	constexpr kernel_inttype batch_size = 2 * vec_size;
 
-	vec_t ssq_sml_vec = linalg::simd::dup(zero);
-	vec_t ssq_med_vec = linalg::simd::dup(zero);
-	vec_t ssq_big_vec = linalg::simd::dup(zero);
+	float64x2_t ssq_sml_vec = linalg::simd::dup(zero);
+	float64x2_t ssq_med_vec = linalg::simd::dup(zero);
+	float64x2_t ssq_big_vec = linalg::simd::dup(zero);
 
 	kernel_inttype remain_n = n % batch_size;
 	kernel_inttype i = 0;
@@ -155,8 +126,8 @@ double l2_norm_neon_kernel(kernel_inttype n, const T *x, const kernel_inttype in
 
 	#pragma GCC unroll 4
 	for (; i < n; i += batch_size) {
-		auto batch = linalg::simd::load_batch2(reinterpret_cast<const real_type_t*>(&x[i * incx]));
-		l2_norm_step_vec<T>(batch, ssq_sml_vec, ssq_med_vec, ssq_big_vec, scale_constants);
+		auto batch = linalg::simd::load_batch2(reinterpret_cast<const double*>(&x[i * incx]));
+		l2_norm_step_vec(batch, ssq_sml_vec, ssq_med_vec, ssq_big_vec, scale_constants);
 	}
 
 

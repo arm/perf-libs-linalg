@@ -28,14 +28,6 @@ template<typename T>
 struct l2_norm_scale_constants;
 
 template<>
-struct l2_norm_scale_constants<float> {
-	constexpr static float TR_SMALL  = 0x1p-63;
-	constexpr static float TR_BIG    = 0x1p+52;
-	constexpr static float SCALE_SMALL = 0x1p+75;
-	constexpr static float SCALE_BIG   = 0x1p-76;
-};
-
-template<>
 struct l2_norm_scale_constants<double> {
 	constexpr static double TR_SMALL  = 0x1p-511;
 	constexpr static double TR_BIG    = 0x1p+486;
@@ -123,6 +115,38 @@ struct l2_norm_accumulator {
 	PERFLIBS_LINALG_INLINE
 	real_type_t finish() const {
 		return l2_norm_combine<T>(this->ssq_sml, this->ssq_med, this->ssq_big);
+	}
+};
+
+// Every finite float square and their sum for any supported length fit in double.
+struct l2_norm_float_sum {
+	double sum_squares {};
+
+	void add(double value) {
+		sum_squares += value * value;
+	}
+
+	void merge(const l2_norm_float_sum& other) {
+		sum_squares += other.sum_squares;
+	}
+
+	double finish() const {
+		return std::sqrt(sum_squares);
+	}
+};
+
+template<>
+struct l2_norm_accumulator<float> : l2_norm_float_sum {
+	void complex_add(float value) {
+		add(value);
+	}
+};
+
+template<>
+struct l2_norm_accumulator<std::complex<float>> : l2_norm_float_sum {
+	void complex_add(std::complex<float> value) {
+		add(value.real());
+		add(value.imag());
 	}
 };
 

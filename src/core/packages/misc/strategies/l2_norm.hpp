@@ -31,10 +31,7 @@ public:
 
 		if constexpr (omp::is_mp) {
 			if (spec.max_threads > 1 && incx != 1) {
-				// For non-unit increments, we keep intermediate per-thread results in a separate
-				// collection of buffers (l2_norm_accumulator).
-				// We combine these results at the end using safe scaling.
-				// This avoids the accuracy issues that arise from preemptively combining them.
+				// Merge the thread accumulators before taking the square root.
 				const auto split = make_parallel_split(n, 1, spec.max_threads, n);
 
 				dyn_array<l2_norm_accumulator<scalar_type>, 224> acc(split.threads);

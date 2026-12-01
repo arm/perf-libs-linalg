@@ -16,29 +16,9 @@ namespace perflibs {
 template<typename T>
 using real_type = typename perflibs::remove_complex_t<T>;
 
-template<typename T>
-struct vec_type;
-
-template<>
-struct vec_type<double> {
-	using type = svfloat64_t;
-
-	static inline svbool_t whilelt(const kernel_inttype i, const kernel_inttype n) {
-		return svwhilelt_b64(i, n);
-	}
-
-	static inline svbool_t ptrue() {
-		return svptrue_b64();
-	}
-};
-
-template<typename T>
-using vec_type_t  = typename vec_type<T>::type;
-
-template<typename InputReal>
 inline void l2_norm_step_vec(svfloat64_t values, svfloat64_t &ssq_sml, svfloat64_t &ssq_med,
                              svfloat64_t &ssq_big, svbool_t pg) {
-	using scale_constants = linalg::l2_norm_scale_constants<InputReal>;
+	using scale_constants = linalg::l2_norm_scale_constants<double>;
 	auto xis = svabs_x(pg, values);
 
 	// Compute predicates
@@ -58,24 +38,20 @@ inline void l2_norm_step_vec(svfloat64_t values, svfloat64_t &ssq_sml, svfloat64
 }
 
 
+// A double can hold the sum of squared float components for any supported length.
 static double norm_float_components(const float *values, size_t count) {
-	auto small = svdup_f64(0);
-	auto medium = svdup_f64(0);
-	auto big = svdup_f64(0);
+	auto low = svdup_f64(0);
+	auto high = svdup_f64(0);
 	const auto pg = svptrue_b64();
 	for (size_t i = 0; i < count; i += svcntw()) {
 		auto v = svld1_f32(svwhilelt_b32_u64(i, count), values + i);
 		// Conversion reads even lanes. Duplicate each half into lane pairs.
 		auto lo = svcvt_f64_f32_x(pg, svzip1_f32(v, v));
 		auto hi = svcvt_f64_f32_x(pg, svzip2_f32(v, v));
-		l2_norm_step_vec<float>(lo, small, medium, big, pg);
-		l2_norm_step_vec<float>(hi, small, medium, big, pg);
+		low = svmla_f64_x(pg, low, lo, lo);
+		high = svmla_f64_x(pg, high, hi, hi);
 	}
-	linalg::l2_norm_accumulator<float> acc;
-	acc.ssq_sml = svadda(pg, 0.0, small);
-	acc.ssq_med = svadda(pg, 0.0, medium);
-	acc.ssq_big = svadda(pg, 0.0, big);
-	return acc.finish();
+	return std::sqrt(svaddv_f64(pg, svadd_f64_x(pg, low, high)));
 }
 
 template<>
@@ -94,29 +70,26 @@ template<typename T>
 double l2_norm_sve_kernel(kernel_inttype n, const T *x, const kernel_inttype incx) {
 	PERFLIBS_ASSERT(incx == 1);
 	using real_type_t = real_type<T>;
-	using vec_t = vec_type<real_type_t>;
 
-	constexpr real_type_t zero { 0.0 };
-
-	auto ssq_sml_vec = linalg::simd::dup<vec_type_t<real_type_t>>(zero);
-	auto ssq_med_vec = linalg::simd::dup<vec_type_t<real_type_t>>(zero);
-	auto ssq_big_vec = linalg::simd::dup<vec_type_t<real_type_t>>(zero);
+	auto ssq_sml_vec = svdup_f64(0);
+	auto ssq_med_vec = svdup_f64(0);
+	auto ssq_big_vec = svdup_f64(0);
 
 	constexpr bool is_complex = perflibs::is_complex_v<T>;
-	const auto ptrue = vec_t::ptrue();
+	const auto ptrue = svptrue_b64();
 	const auto vec_size = linalg::vl<linalg::extensions::sve, real_type_t, 1>();
 
 	kernel_inttype i = 0;
 	kernel_inttype n_values = is_complex ? 2 * n : n;
 
-	svbool_t pg = vec_t::whilelt(i, n_values);
+	svbool_t pg = svwhilelt_b64(i, n_values);
 	do {
 		#pragma GCC unroll(4)
 		for (int j = 0; j < 4; j++) {
 			auto values = svld1(pg, reinterpret_cast<const real_type_t*>(x) + i * incx);
-			l2_norm_step_vec<real_type_t>(values, ssq_sml_vec, ssq_med_vec, ssq_big_vec, pg);
+			l2_norm_step_vec(values, ssq_sml_vec, ssq_med_vec, ssq_big_vec, pg);
 			i += vec_size;
-			pg = vec_t::whilelt(i, n_values);
+			pg = svwhilelt_b64(i, n_values);
 		}
 	} while (svptest_any(ptrue, pg));
 
