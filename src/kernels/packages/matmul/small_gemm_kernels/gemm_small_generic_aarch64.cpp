@@ -7,6 +7,8 @@
 #include "sgemm_unrolled.hpp"
 #include "gemm_small_generic_aarch64.hpp"
 
+#include <arm_neon.h>
+
 using sgemm_body = void(kernel_inttype, const float*, kernel_inttype,
                        const float*, kernel_inttype, float*, kernel_inttype, float, float);
 
@@ -79,6 +81,51 @@ void sgemm_rectangle(kernel_inttype m, kernel_inttype n, kernel_inttype k,
 	}
 }
 
+// Load four adjacent K values at a time, then sum the vector lanes
+// to produce each output.
+template<int Rows, int Cols>
+inline void tn_dot_tile(kernel_inttype k, const float* a, kernel_inttype lda,
+                       const float* b, kernel_inttype ldb, float* c, kernel_inttype ldc,
+                       float alpha, float beta) {
+	float32x4_t sum[Rows][Cols]{};
+	const kernel_inttype k_full = k - k % 4;
+	for (kernel_inttype p = 0; p < k_full; p += 4) {
+		float32x4_t rhs[Cols];
+		for (int j = 0; j < Cols; ++j)
+			rhs[j] = vld1q_f32(b + j * ldb + p);
+		for (int i = 0; i < Rows; ++i) {
+			const auto lhs = vld1q_f32(a + i * lda + p);
+			for (int j = 0; j < Cols; ++j)
+				sum[i][j] = vfmaq_f32(sum[i][j], lhs, rhs[j]);
+		}
+	}
+
+	// Unroll these loops so each accumulator has a constant index and
+	// can stay in a vector register instead of spilling to the stack.
+	#pragma GCC unroll 4
+	for (int j = 0; j < Cols; ++j) {
+		#pragma GCC unroll 4
+		for (int i = 0; i < Rows; ++i) {
+			float dot = vaddvq_f32(sum[i][j]);
+			for (kernel_inttype p = k_full; p < k; ++p)
+				dot += a[i * lda + p] * b[j * ldb + p];
+			auto& out = c[j * ldc + i];
+			out = beta == 0.f ? alpha * dot : alpha * dot + beta * out;
+		}
+	}
+}
+
+template<int Cols>
+void tn_dot_columns(kernel_inttype m, kernel_inttype k, const float* a, kernel_inttype lda,
+                   const float* b, kernel_inttype ldb, float* c, kernel_inttype ldc,
+                   float alpha, float beta) {
+	const kernel_inttype m_full = m - m % 4;
+	for (kernel_inttype i = 0; i < m_full; i += 4)
+		tn_dot_tile<4, Cols>(k, a + i * lda, lda, b, ldb, c + i, ldc, alpha, beta);
+	for (kernel_inttype i = m_full; i < m; ++i)
+		tn_dot_tile<1, Cols>(k, a + i * lda, lda, b, ldb, c + i, ldc, alpha, beta);
+}
+
 } // namespace
 
 void sgemm_unpacked_nn_12x4(
@@ -110,8 +157,28 @@ void sgemm_unpacked_tn_5x3(
 	auto body = beta == 0.f ? &sgemm_alt_kernel_TN_n3m5k8_bet0
 	          : beta == 1.f ? &sgemm_alt_kernel_TN_n3m5k8_bet1 : &sgemm_alt_kernel_TN_n3m5k8;
 
+	const kernel_inttype rectangle_rows = k < 4 ? m : m - m % 5;
+	const kernel_inttype rectangle_cols = k < 4 ? n : n - n % 3;
+
 	sgemm_rectangle<5, 3, true, false>(
-		m, n, k, alpha, a, lda, b, ldb, beta, c, ldc, body, &sgemm_unrolled_TN);
+		rectangle_rows, rectangle_cols, k, alpha, a, lda, b, ldb, beta, c, ldc,
+		body, &sgemm_unrolled_TN);
+
+	// Remaining rows in full column tiles.
+	if (rectangle_rows != m)
+		for (kernel_inttype j = 0; j < rectangle_cols; j += 3)
+			tn_dot_columns<3>(m - rectangle_rows, k, a + rectangle_rows * lda, lda, b + j * ldb, ldb,
+			                  c + rectangle_rows + j * ldc, ldc, alpha, beta);
+
+	// Remaining columns across all rows.
+	if (rectangle_cols != n) {
+		const auto* tail_b = b + rectangle_cols * ldb;
+		auto* tail_c = c + rectangle_cols * ldc;
+		if (n - rectangle_cols == 1)
+			tn_dot_columns<1>(m, k, a, lda, tail_b, ldb, tail_c, ldc, alpha, beta);
+		else
+			tn_dot_columns<2>(m, k, a, lda, tail_b, ldb, tail_c, ldc, alpha, beta);
+	}
 }
 
 void sgemm_unpacked_tt_4x12(
