@@ -3,7 +3,7 @@
  */
 
 // Tests for ?spffrt2 and ?spffrtx: comparison with a long double reference, L D L^T
-// reconstruction, zero pivots, work arrays and quick returns.
+// reconstruction, zero pivots, work arrays, quick returns and argument checks.
 
 #include "pl_linalg_lapack.h"
 
@@ -13,10 +13,25 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <string>
 #include <type_traits>
 #include <vector>
 
 using int_t = pl_linalg_int_t;
+
+// Override the weak xerbla in the library to record the reported errors.
+#if (defined(__clang__) || __GNUC__ > 7) && !defined(__APPLE__)
+typedef size_t charlen_t;
+#else
+typedef int charlen_t;
+#endif
+static std::string xerbla_name;
+static int_t xerbla_info = 0;
+extern "C" void xerbla_(const char *srname, const int_t *info, charlen_t len) {
+	xerbla_name.assign(srname, static_cast<size_t>(len));
+	while (!xerbla_name.empty() && xerbla_name.back() == ' ') xerbla_name.pop_back();
+	xerbla_info = *info;
+}
 
 static void spffrt2(const int_t *n, const int_t *k, float *a, float *w, float *w2) { sspffrt2_(a, n, k, w, w2); }
 static void spffrt2(const int_t *n, const int_t *k, double *a, double *w, double *w2) { dspffrt2_(a, n, k, w, w2); }
@@ -202,17 +217,25 @@ static void test_zero_pivot() {
 	}
 }
 
+// n = 0 or ncolm = 0 returns quietly; n < 0, ncolm < 0 and ncolm > n call xerbla and leave A unchanged
 template<typename T>
-static void test_quick_return() {
+static void test_arguments() {
 	const auto a0 = random_packed<T>(7);
-	const int_t zero = 0, seven = 7;
 	std::vector<T> w(8), w2(8);
-	auto a = a0;
-	spffrt2(&zero, &seven, a.data(), w.data(), w2.data());
-	spffrtx(&zero, &seven, a.data(), w.data(), w2.data());
-	spffrt2(&seven, &zero, a.data(), w.data(), w2.data());
-	spffrtx(&seven, &zero, a.data(), w.data(), w2.data());
-	CHECK(a == a0, "%sSPFFRT2/X: n = 0 or ncolm = 0 changed A", type_name<T>::value);
+	struct acase { int_t n, k, expect; };
+	const acase cases[] = { { 0, 0, 0 }, { 7, 0, 0 }, { -1, 0, 2 }, { -1, 3, 2 }, { 7, -1, 3 }, { 7, 8, 3 }, { 0, 1, 3 } };
+	for (const auto& c : cases) {
+		for (int form = 0; form < 2; form++) {
+			const std::string name = std::string(type_name<T>::value) + (form == 0 ? "SPFFRT2" : "SPFFRTX");
+			auto a = a0;
+			xerbla_name.clear(); xerbla_info = 0;
+			if (form == 0) spffrt2(&c.n, &c.k, a.data(), w.data(), w2.data());
+			else           spffrtx(&c.n, &c.k, a.data(), w.data(), w2.data());
+			const bool reported = c.expect == 0 ? xerbla_name.empty() : (xerbla_name == name && xerbla_info == c.expect);
+			CHECK(reported && a == a0, "%s n=%d ncolm=%d: xerbla=%s/%d, A %s", name.c_str(), (int)c.n, (int)c.k,
+			      xerbla_name.c_str(), (int)xerbla_info, a == a0 ? "unchanged" : "changed");
+		}
+	}
 }
 
 template<typename T>
@@ -220,7 +243,7 @@ static void test_all() {
 	test_random<T>();
 	test_zero_pivot<T>();
 	test_zero_pivot_blocked<T>();
-	test_quick_return<T>();
+	test_arguments<T>();
 }
 
 int main() {
