@@ -102,10 +102,9 @@ public:
 	template<typename ADataType, typename IntType, typename ArchitectureSpec>
 	PERFLIBS_LINALG_INLINE
 	bool can_compute(const lu_no_pivot_pctx_t<ADataType, IntType, ArchitectureSpec>& pctx) const {
-		// the leaves need column-major storage, and there must be something to split: a partial
-		// factorization (k < n) of at least one column, or a full one with at least two columns
-		const kernel_inttype k = pctx.columns_to_factor;
-		return pctx.a.cntg_step() == 1 && (k >= 2 || (k == 1 && pctx.a.strd() > 1));
+		// the leaves need column-major storage, and there must be something to split: at least one
+		// column to factor in a matrix of at least two columns
+		return pctx.a.cntg_step() == 1 && pctx.columns_to_factor > 0 && pctx.a.strd() > 1;
 	}
 
 	template<typename ProblemContext>

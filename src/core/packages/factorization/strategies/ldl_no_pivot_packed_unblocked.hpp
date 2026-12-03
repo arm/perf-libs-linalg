@@ -7,19 +7,12 @@
 
 #include "spec/problem_context.hpp"
 #include "packages/factorization/problem_context_bases.hpp"
+#include "packages/factorization/helpers/packed_layout.hpp"
 #include "packages/factorization/kernels/ldl_packed_no_pivot_kernel.hpp"
 
 #include <string_view>
 
 namespace perflibs::linalg::factorization {
-
-// true if a is a whole square matrix in lower packed storage, packed by columns
-template<typename DataType>
-PERFLIBS_LINALG_INLINE
-bool is_lower_column_packed(const packed_matrix_base<DataType>& a) {
-	return a.cntg() == a.strd() && a.uplo() == PERFLIBS_LOWER && !a.is_strd_unit() && !a.is_trans()
-	    && a.absolute_cntg() == 0 && a.absolute_strd() == 0 && a.parent_cntg() == a.cntg();
-}
 
 class ldl_no_pivot_packed_unblocked {
 

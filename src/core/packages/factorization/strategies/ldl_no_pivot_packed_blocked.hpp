@@ -10,7 +10,7 @@
 
 #include "packages/factorization/fwd.hpp"
 #include "packages/factorization/problem_context_bases.hpp"
-#include "packages/factorization/strategies/ldl_no_pivot_packed_unblocked.hpp"
+#include "packages/factorization/helpers/packed_layout.hpp"
 #include "packages/matmul/problem_context_bases.hpp"
 #include "packages/matmul/fwd.hpp"
 #include "packages/matmul/strategies/matmul3_vector_scalar.hpp"
@@ -46,33 +46,15 @@ class ldl_no_pivot_packed_blocked {
 	static void lower_update(const MatrixType& c, const MatrixType& a, const MatrixType& b,
 	                         const ArchitectureSpec& architecture_spec) {
 		using T = typename MatrixType::value_type;
-		const kernel_inttype rows    = c.cntg();
-		const kernel_inttype columns = c.strd();
-		const kernel_inttype inner   = a.strd();
-
-		const auto b_op = to_const(b.transpose());
-
-		auto diagonal_pctx = spec::problem_context{
+		auto pctx = spec::problem_context{
 			matmul::matmul3{
-				to_const(a.sub_matrix(0, columns, 0, inner).transpose()),
-				b_op,
-				triangular_matrix{ PERFLIBS_LOWER, PERFLIBS_NOUNIT, c.sub_matrix(0, columns, 0, columns).get_matrix_base() },
+				to_const(a.transpose()),
+				to_const(b.transpose()),
+				triangular_matrix{ PERFLIBS_LOWER, PERFLIBS_NOUNIT, c.get_matrix_base() },
 				T(-1), one<T> },
 			architecture_spec
 		};
-		matmul::compute(diagonal_pctx);
-
-		if (rows > columns) {
-			auto below_pctx = spec::problem_context{
-				matmul::matmul3{
-					to_const(a.sub_matrix(columns, rows - columns, 0, inner).transpose()),
-					b_op,
-					c.sub_matrix(columns, rows - columns, 0, columns),
-					T(-1), one<T> },
-				architecture_spec
-			};
-			matmul::compute(below_pctx);
-		}
+		matmul::compute(pctx);
 	}
 
 	// y = alpha * x + beta * y for columns x and y, with the axpby kernels of matmul3_vector_scalar
@@ -97,17 +79,17 @@ class ldl_no_pivot_packed_blocked {
 		matmul::matmul3_vector_scalar{}(pctx);
 	}
 
-	// factor columns [first, last) of the dense panel: panel_ld keeps L*D, panel_l gets L
+	// factor a dense panel whose diagonal starts at its top-left: panel_ld keeps L*D, panel_l gets L
 	template<typename MatrixType, typename ArchitectureSpec>
-	static void factor_panel(const MatrixType& panel_ld, const MatrixType& panel_l,
-	                         kernel_inttype first, kernel_inttype last, kernel_inttype base_width,
+	static void factor_panel(const MatrixType& panel_ld, const MatrixType& panel_l, kernel_inttype base_width,
 	                         const ArchitectureSpec& architecture_spec) {
 		using T = typename MatrixType::value_type;
-		const kernel_inttype panel_rows = panel_ld.cntg();
+		const kernel_inttype rows    = panel_ld.cntg();
+		const kernel_inttype columns = panel_ld.strd();
 
-		if (last - first <= base_width) {
-			for (kernel_inttype p = first; p < last; p++) {
-				const kernel_inttype below = panel_rows - p - 1;
+		if (columns <= base_width) {
+			for (kernel_inttype p = 0; p < columns; p++) {
+				const kernel_inttype below = rows - p - 1;
 				if (below == 0) break;   // last row of the matrix: nothing below the diagonal
 				const T d    = panel_ld(p, p);
 				const T rcpd = (d == T(0)) ? T(0) : T(1) / d;   // a zero pivot updates nothing
@@ -115,20 +97,22 @@ class ldl_no_pivot_packed_blocked {
 				column_axpby(panel_l.sub_matrix(p + 1, below, p, 1), panel_ld.sub_matrix(p + 1, below, p, 1),
 				             rcpd, zero<T>, architecture_spec);
 				// A(j:, j) -= A(j:, p) * L(j, p) for the other panel columns
-				for (kernel_inttype j = p + 1; j < last; j++) {
-					column_axpby(panel_ld.sub_matrix(j, panel_rows - j, j, 1), panel_ld.sub_matrix(j, panel_rows - j, p, 1),
+				for (kernel_inttype j = p + 1; j < columns; j++) {
+					column_axpby(panel_ld.sub_matrix(j, rows - j, j, 1), panel_ld.sub_matrix(j, rows - j, p, 1),
 					             -panel_l(j, p), one<T>, architecture_spec);
 				}
 			}
 			return;
 		}
-		const kernel_inttype mid = first + (last - first) / 2;
-		factor_panel(panel_ld, panel_l, first, mid, base_width, architecture_spec);
-		lower_update(panel_ld.sub_matrix(mid, panel_rows - mid, mid, last - mid),
-		             panel_ld.sub_matrix(mid, panel_rows - mid, first, mid - first),
-		             panel_l.sub_matrix(mid, last - mid, first, mid - first),
+		// the right half starts on the diagonal, so it drops the first mid rows as well as the first mid columns
+		const kernel_inttype mid = columns / 2;
+		factor_panel(get_strd_panel(panel_ld, 0, mid), get_strd_panel(panel_l, 0, mid), base_width, architecture_spec);
+		lower_update(panel_ld.sub_matrix(mid, rows - mid, mid, columns - mid),
+		             panel_ld.sub_matrix(mid, rows - mid, 0, mid),
+		             panel_l.sub_matrix(mid, columns - mid, 0, mid),
 		             architecture_spec);
-		factor_panel(panel_ld, panel_l, mid, last, base_width, architecture_spec);
+		factor_panel(panel_ld.sub_matrix(mid, rows - mid, mid, columns - mid),
+		             panel_l.sub_matrix(mid, rows - mid, mid, columns - mid), base_width, architecture_spec);
 	}
 
 public:
@@ -145,7 +129,7 @@ public:
 		const bool inverse_diagonal            = pctx.output_format == ldl_output_format::inverse_diagonal;
 		const auto a                           = triangular_matrix{ PERFLIBS_LOWER, PERFLIBS_NOUNIT, pctx.a };
 
-		const auto spec = get_spec(spec::strategy_tag<ldl_factorization_no_pivot_generic>{}, pctx);
+		const auto spec = get_spec(spec::strategy_tag<ldl_no_pivot_packed_blocked>{}, pctx);
 		const kernel_inttype panel_width = min(spec.panel_width, columns_to_factor);
 		const kernel_inttype block_width = min(spec.block_width, n);
 
@@ -166,7 +150,7 @@ public:
 			copy(packed_panel, dense_panel);
 
 			// 2. factor the panel
-			factor_panel(panel_ld, panel_l, kernel_inttype{ 0 }, panel_columns, spec.base_width, pctx.architecture_spec);
+			factor_panel(panel_ld, panel_l, spec.base_width, pctx.architecture_spec);
 
 			// 3. update the trailing columns
 			for (kernel_inttype j0 = k0 + panel_columns; j0 < n; j0 += block_width) {

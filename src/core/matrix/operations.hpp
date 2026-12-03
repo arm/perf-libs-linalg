@@ -54,11 +54,18 @@ kernel_inttype interleave_factor(const MatType& mat){
  * one of the dimensions to be contiguous
  *
  * is_cntg_contig predicates if consecutive access on the cntg dim are contiguous in memory
+ *
+ * packed_matrix_base::cntg_step() always returns 1, so for packed storage the layout flags decide
  */
 template<typename MatrixType>
 PERFLIBS_LINALG_INLINE
 bool is_cntg_contig(const MatrixType& a) {
-	return a.cntg_step() == 1;
+	if constexpr(std::is_base_of_v<packed_matrix_base<typename MatrixType::value_type>, MatrixType>) {
+		return a.is_strd_unit() == a.is_trans();
+	}
+	else {
+		return a.cntg_step() == 1;
+	}
 }
 
 /**
@@ -494,19 +501,6 @@ static void copy_to_tri(const SrcMatType& src, DstMatType& dst, bool zero_slack)
 
 namespace {
 
-/// true when consecutive elements in the cntg dimension are adjacent in memory.
-/// packed_matrix_base::cntg_step() always returns 1, so its layout flags decide instead.
-template<typename MatrixType>
-PERFLIBS_LINALG_INLINE
-bool is_cntg_adjacent(const MatrixType& a) {
-	if constexpr(std::is_base_of_v<packed_matrix_base<typename MatrixType::value_type>, MatrixType>) {
-		return a.is_strd_unit() == a.is_trans();
-	}
-	else {
-		return a.cntg_step() == 1;
-	}
-}
-
 template<typename MatType>
 constexpr bool is_dense_or_packed_triangular_v = is_triangular_matrix_v<MatType> &&
 	( std::is_base_of_v<matrix_base<typename MatType::value_type>, MatType> ||
@@ -552,7 +546,7 @@ void copy_adaptor(const SrcMatType& src, DstMatType& dst, bool zero_slack = fals
 
 	// a unit diagonal or conjugation makes src(j, i) differ from the stored value
 	if constexpr(copy_adaptor_by_column_v<SrcMatType, DstMatType>) {
-		if(!zero_slack && src.is_diag_physical() && is_cntg_adjacent(src) && is_cntg_adjacent(dst)) {
+		if(!zero_slack && src.is_diag_physical() && is_cntg_contig(src) && is_cntg_contig(dst)) {
 			return copy_adaptor_by_column(src, dst);
 		}
 	}

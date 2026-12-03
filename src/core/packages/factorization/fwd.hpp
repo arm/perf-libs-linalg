@@ -25,7 +25,7 @@ class apply_q_from_qr_generic;
 class generate_q_from_qr_generic;
 class apply_q_from_lq_generic;
 class generate_q_from_lq_generic;
-class ldl_factorization_no_pivot_generic;
+class ldl_no_pivot_packed_blocked;
 
 template<typename... T, typename ArchitectureSpec>
 void compute(const spec::problem_context<lu_factorization<T...>, ArchitectureSpec>&);
