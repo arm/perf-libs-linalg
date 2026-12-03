@@ -3,6 +3,10 @@
     "return_type": "void",
     "template_parameters": [
         {
+            "name": "ParamCheck",
+            "type": "bool"
+        },
+        {
             "name": "IntType",
             "type": "typename"
         },
@@ -46,6 +50,7 @@
     "instantiations": {
         "sspffrtx": {
             "template_values": {
+                "ParamCheck": "true",
                 "IntType": "pl_linalg_int_t",
                 "AMatrixType": "r32"
             },
@@ -53,6 +58,7 @@
         },
         "dspffrtx": {
             "template_values": {
+                "ParamCheck": "true",
                 "IntType": "pl_linalg_int_t",
                 "AMatrixType": "r64"
             },
@@ -60,6 +66,7 @@
         },
         "cspffrtx": {
             "template_values": {
+                "ParamCheck": "true",
                 "IntType": "pl_linalg_int_t",
                 "AMatrixType": "c32"
             },
@@ -67,6 +74,7 @@
         },
         "zspffrtx": {
             "template_values": {
+                "ParamCheck": "true",
                 "IntType": "pl_linalg_int_t",
                 "AMatrixType": "c64"
             },

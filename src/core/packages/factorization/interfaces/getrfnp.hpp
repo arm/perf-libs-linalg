@@ -16,12 +16,10 @@
 #include "framework/linalg_util.hpp"
 #include "framework/xerbla.hpp"
 
-#include <span>
-
 namespace perflibs::linalg {
 
 // LU without pivoting (?getrfnp) and of the first nfact columns only, leaving the Schur
-// complement in the trailing block (?getrfnpi); also implemented in oneMKL and AOCL.
+// complement in the trailing block (?getrfnpi).
 // At the first exactly zero pivot k the factorization stops with info = k.
 
 template<typename AType>
@@ -99,36 +97,19 @@ void getrfnpi_compute(const IntType m, const IntType n, const IntType nfact,
 	*info = 0;
 	if (m == 0 || n == 0 || nfact == 0) return;
 
-	const kernel_inttype a_cntg      = m;
-	const kernel_inttype a_strd      = n;
-	const kernel_inttype a_cntg_step = 1;
-	const kernel_inttype a_strd_step = lda;
-	const kernel_inttype n_fact      = nfact;
+	const kernel_inttype a_cntg            = m;
+	const kernel_inttype a_strd            = n;
+	const kernel_inttype a_cntg_step       = 1;
+	const kernel_inttype a_strd_step       = lda;
+	const kernel_inttype columns_to_factor = nfact;
 
-	auto architecture_spec = ArchitectureSpec{ machine::get_system_unsafe() };
-	auto a_full = general_matrix{ matrix_base{ a, a_cntg, a_strd, a_cntg_step, a_strd_step } };
-
-	// 1. factor the first nfact columns
-	auto a_panel = get_strd_panel(a_full, 0, n_fact);
-	IntType iinfo = 0;
-	auto factorization_pctx = spec::problem_context{
-		factorization::lu_factorization_no_pivot{ a_panel, iinfo },
-		architecture_spec
+	auto pctx = spec::problem_context{
+		factorization::lu_factorization_no_pivot{
+			general_matrix{ matrix_base{ a, a_cntg, a_strd, a_cntg_step, a_strd_step } },
+			columns_to_factor, *info },
+		ArchitectureSpec{ machine::get_system_unsafe() }
 	};
-	factorization::compute(factorization_pctx);
-
-	// 2. apply the factored columns to the trailing columns (Schur complement)
-	const kernel_inttype factored = iinfo > 0 ? kernel_inttype(iinfo - 1) : n_fact;
-	if (a_strd > n_fact && factored > 0) {
-		auto a_factored = get_strd_panel(a_full, 0, factored);
-		auto a_trailing = get_strd_panel(a_full, n_fact, a_strd - n_fact);
-		auto update_pctx = spec::problem_context{
-			factorization::lu_panel_update{ a_factored, a_trailing, std::span<IntType>{} },
-			architecture_spec
-		};
-		factorization::compute(update_pctx);
-	}
-	*info = iinfo;
+	factorization::compute(pctx);
 }
 
 template<bool Paramcheck, typename IntType, typename AType, typename ArchitectureSpec>

@@ -79,7 +79,7 @@ constexpr auto strategies<spec::problem_context<factorization::lu_factorization_
 };
 
 template<typename... T, typename ArchitectureSpec>
-constexpr auto strategies<spec::problem_context<factorization::ldl_factorization_no_pivot_packed<T...>, ArchitectureSpec>> = std::tuple{
+constexpr auto strategies<spec::problem_context<factorization::ldl_factorization_no_pivot<T...>, ArchitectureSpec>> = std::tuple{
     factorization::ldl_no_pivot_packed_blocked{},
     factorization::ldl_no_pivot_packed_unblocked{},
 };
@@ -188,7 +188,7 @@ void compute(const spec::problem_context<lu_factorization_no_pivot<T...>, Archit
 
 template<typename... T, typename ArchitectureSpec>
 __attribute__((noinline))
-void compute(const spec::problem_context<ldl_factorization_no_pivot_packed<T...>, ArchitectureSpec>& pctx) { return compute_impl(pctx); }
+void compute(const spec::problem_context<ldl_factorization_no_pivot<T...>, ArchitectureSpec>& pctx) { return compute_impl(pctx); }
 
 template<typename... T, typename ArchitectureSpec>
 __attribute__((noinline))

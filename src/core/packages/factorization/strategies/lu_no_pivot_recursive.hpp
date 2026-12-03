@@ -19,12 +19,14 @@
 namespace perflibs::linalg::factorization {
 
 /*
- * Recursive LU factorization without pivoting.
+ * Recursive LU factorization without pivoting of the first k = columns_to_factor columns.
  *
- *	[ A11 A12 ]   1. factor the left half [A11; A21] (recursively)
+ *	[ A11 A12 ]   1. factor the first k1 columns [A11; A21] (recursively)
  *	[ A21 A22 ]   2. A12 = L11^-1 A12 and A22 = A22 - L21 A12 (lu_panel_update with no pivots)
- *	              3. factor A22 (recursively)
- * A zero pivot in step 1 at column s limits step 2 to the s factored columns and skips step 3.
+ *	              3. factor the remaining k - k1 columns of A22 (recursively)
+ * Partial factorization (k < n): k1 = k, so the trailing columns get the Schur complement in one
+ * update and step 3 has nothing left to do. Full factorization (k = n): k1 = k/2.
+ * A zero pivot in step 1 at column s limits step 2 to the s - 1 factored columns and skips step 3.
  */
 class lu_no_pivot_recursive {
 
@@ -45,23 +47,24 @@ public:
 		auto a                  = pctx.a;
 		const kernel_inttype m  = a.cntg();
 		const kernel_inttype n  = a.strd();
-		const kernel_inttype n1 = min(m, n) / 2;
+		const kernel_inttype k  = pctx.columns_to_factor;
+		const kernel_inttype k1 = k < n ? k : k / 2;
 		const std::span<IntType> no_pivot{};
 
-		// 1. factor the left half
-		auto left      = get_strd_panel(a, 0, n1);
+		// 1. factor the first k1 columns
+		auto left      = get_strd_panel(a, 0, k1);
 		IntType iinfo  = 0;
 		auto left_pctx = spec::problem_context{
-			lu_factorization_no_pivot{ left, iinfo },
+			lu_factorization_no_pivot{ left, k1, iinfo },
 			pctx.architecture_spec
 		};
 		compute(left_pctx);
 
-		// 2. update the right half with the factored columns
-		const kernel_inttype factored = iinfo > 0 ? kernel_inttype(iinfo - 1) : n1;
-		auto right = get_strd_panel(a, n1, n - n1);
+		// 2. update the columns to the right with the factored columns
+		const kernel_inttype factored = iinfo > 0 ? kernel_inttype(iinfo - 1) : k1;
 		if (factored > 0) {
 			auto factored_panel = get_strd_panel(a, 0, factored);
+			auto right          = get_strd_panel(a, k1, n - k1);
 			auto update_pctx    = spec::problem_context{
 				lu_panel_update{ factored_panel, right, no_pivot },
 				pctx.architecture_spec
@@ -76,17 +79,17 @@ public:
 			return true;
 		}
 
-		// 3. factor the trailing matrix
-		if (m > n1) {
-			auto trailing      = a.sub_matrix(n1, m - n1, n1, n - n1);
+		// 3. factor the remaining k - k1 columns of the trailing matrix
+		if (k > k1) {
+			auto trailing      = a.sub_matrix(k1, m - k1, k1, n - k1);
 			IntType tinfo      = 0;
 			auto trailing_pctx = spec::problem_context{
-				lu_factorization_no_pivot{ trailing, tinfo },
+				lu_factorization_no_pivot{ trailing, kernel_inttype(k - k1), tinfo },
 				pctx.architecture_spec
 			};
 			compute(trailing_pctx);
 			if (pctx.info == 0 && tinfo > 0) {
-				pctx.info = tinfo + n1;
+				pctx.info = tinfo + k1;
 			}
 		}
 		return true;
@@ -99,9 +102,10 @@ public:
 	template<typename ADataType, typename IntType, typename ArchitectureSpec>
 	PERFLIBS_LINALG_INLINE
 	bool can_compute(const lu_no_pivot_pctx_t<ADataType, IntType, ArchitectureSpec>& pctx) const {
-		// problems with at most min_recursive_size columns to eliminate use lu_no_pivot_non_recursive
-		const auto spec = get_spec(spec::strategy_tag<lu_factorization_no_pivot_generic>{}, pctx);
-		return min(pctx.a.cntg(), pctx.a.strd()) > spec.min_recursive_size;
+		// the leaves need column-major storage, and there must be something to split: a partial
+		// factorization (k < n) of at least one column, or a full one with at least two columns
+		const kernel_inttype k = pctx.columns_to_factor;
+		return pctx.a.cntg_step() == 1 && (k >= 2 || (k == 1 && pctx.a.strd() > 1));
 	}
 
 	template<typename ProblemContext>

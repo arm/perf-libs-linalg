@@ -48,12 +48,14 @@ public:
 		//                                         [B31]   [B31]   [A31]
 
 
-		// 1. Apply row interchanges to the panel B
-		auto apply_pivot_pctx = spec::problem_context{
-			lu_apply_pivot{pctx.b, pctx.pivot },
-			pctx.architecture_spec
-		};
-		compute(apply_pivot_pctx);
+		// 1. Apply row interchanges to the panel B (none for an LU without pivoting)
+		if (!pctx.pivot.empty()) {
+			auto apply_pivot_pctx = spec::problem_context{
+				lu_apply_pivot{pctx.b, pctx.pivot },
+				pctx.architecture_spec
+			};
+			compute(apply_pivot_pctx);
+		}
 
 		// 2. Create the problem context to solve to update B11
 		// Note that PERFLIBS_UPPER is used instead of PERFLIBS_LOWER

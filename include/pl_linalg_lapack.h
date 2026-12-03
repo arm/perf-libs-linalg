@@ -79,7 +79,7 @@ void zungqr_(const pl_linalg_int_t *m, const pl_linalg_int_t *n, const pl_linalg
 void zunmlq_(const char *side, const char *trans, const pl_linalg_int_t *m, const pl_linalg_int_t *n, const pl_linalg_int_t *k, const pl_linalg_doublecomplex_t *a, const pl_linalg_int_t *lda, const pl_linalg_doublecomplex_t *tau, pl_linalg_doublecomplex_t *c, const pl_linalg_int_t *ldc, pl_linalg_doublecomplex_t *work, const pl_linalg_int_t *lwork, pl_linalg_int_t *info, ... );
 void zunmqr_(const char *side, const char *trans, const pl_linalg_int_t *m, const pl_linalg_int_t *n, const pl_linalg_int_t *k, const pl_linalg_doublecomplex_t *a, const pl_linalg_int_t *lda, const pl_linalg_doublecomplex_t *tau, pl_linalg_doublecomplex_t *c, const pl_linalg_int_t *ldc, pl_linalg_doublecomplex_t *work, const pl_linalg_int_t *lwork, pl_linalg_int_t *info, ... );
 
-/* LAPACK-like extensions (also implemented in oneMKL and AOCL). */
+/* LAPACK-like extensions. */
 void cgetrfnp_(const pl_linalg_int_t *m, const pl_linalg_int_t *n, pl_linalg_singlecomplex_t *a, const pl_linalg_int_t *lda, pl_linalg_int_t *info);
 void cgetrfnpi_(const pl_linalg_int_t *m, const pl_linalg_int_t *n, const pl_linalg_int_t *nfact, pl_linalg_singlecomplex_t *a, const pl_linalg_int_t *lda, pl_linalg_int_t *info);
 void cspffrt2_(pl_linalg_singlecomplex_t *ap, const pl_linalg_int_t *n, const pl_linalg_int_t *ncolm, pl_linalg_singlecomplex_t *work, pl_linalg_singlecomplex_t *work2);

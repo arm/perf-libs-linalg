@@ -30,7 +30,8 @@ public:
 	bool operator()(const lu_no_pivot_non_recursive_pctx_t<ADatatype, IntType, ArchitectureSpec>& pctx) const {
 		if (!can_compute(pctx)) return false;
 
-		lu_unblocked_no_pivot_kernel<ArchitectureSpec>(pctx.a.cntg(), pctx.a.strd(), pctx.a.data(), pctx.a.strd_step(), pctx.info);
+		lu_unblocked_no_pivot_kernel<ArchitectureSpec>(pctx.a.cntg(), pctx.a.strd(), pctx.columns_to_factor,
+		                                               pctx.a.data(), pctx.a.strd_step(), pctx.info);
 		return true;
 	}
 
@@ -40,8 +41,9 @@ public:
 
 	template<typename ADatatype, typename IntType, typename ArchitectureSpec>
 	PERFLIBS_LINALG_INLINE
-	constexpr bool can_compute(const lu_no_pivot_non_recursive_pctx_t<ADatatype, IntType, ArchitectureSpec>& pctx) const {
-		return true;
+	bool can_compute(const lu_no_pivot_non_recursive_pctx_t<ADatatype, IntType, ArchitectureSpec>& pctx) const {
+		// the kernel assumes column-major storage
+		return pctx.a.cntg_step() == 1;
 	}
 
 	template<typename ProblemContext>
