@@ -47,6 +47,32 @@ struct lu_panel_update {
 
 }; // lu_panel_update
 
+// LU Factorization without pivoting of the first columns_to_factor columns of a; the trailing
+// columns are updated with the Schur complement. Stops at the first exactly zero pivot.
+template<typename MatrixType, typename IntType>
+struct lu_factorization_no_pivot {
+	using matrix_type = MatrixType;
+	using int_type    = IntType;
+
+	matrix_type    a;
+	kernel_inttype columns_to_factor;
+	int_type&      info;
+}; // struct lu_factorization_no_pivot
+
+// Format of the factored columns: 1/D on the diagonal and L*D below (?spffrt2), or D and L (?spffrtx)
+enum class ldl_output_format { inverse_diagonal, diagonal };
+
+// Partial LDL^T Factorization without pivoting of the first columns_to_factor columns of a;
+// the trailing block is updated with the Schur complement
+template<typename MatrixType>
+struct ldl_factorization_no_pivot {
+	using matrix_type = MatrixType;
+
+	matrix_type       a;
+	kernel_inttype    columns_to_factor;
+	ldl_output_format output_format;
+}; // struct ldl_factorization_no_pivot
+
 // Cholesky Factorization
 template<typename MatrixType, typename IntType>
 struct cholesky_factorization {
@@ -330,6 +356,18 @@ template<typename... Args>
 PERFLIBS_LINALG_INLINE
 kernel_inttype pctx_scale(const lu_factorization<Args...>& pctx) {
 	return min(pctx.a.cntg(), pctx.a.strd());
+}
+
+template<typename... Args>
+PERFLIBS_LINALG_INLINE
+kernel_inttype pctx_scale(const lu_factorization_no_pivot<Args...>& pctx) {
+	return pctx.columns_to_factor;
+}
+
+template<typename... Args>
+PERFLIBS_LINALG_INLINE
+kernel_inttype pctx_scale(const ldl_factorization_no_pivot<Args...>& pctx) {
+	return pctx.a.cntg();
 }
 
 template<typename... Args>

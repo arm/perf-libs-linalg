@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add GETRFNP and GETRFNPI for full and partial LU factorization without pivoting.
+- Add SPFFRT2 and SPFFRTX for partial LDL^T factorization without pivoting in packed storage.
 - Add CBLAS interface and tests.
 - Add option `LINALG_LAPACK_FALLBACK` to enable full LAPACK and LAPACKE support.
 - Add double-precision interleaved-batch BLAS and factorization routines.

@@ -54,11 +54,18 @@ kernel_inttype interleave_factor(const MatType& mat){
  * one of the dimensions to be contiguous
  *
  * is_cntg_contig predicates if consecutive access on the cntg dim are contiguous in memory
+ *
+ * packed_matrix_base::cntg_step() always returns 1, so for packed storage the layout flags decide
  */
 template<typename MatrixType>
 PERFLIBS_LINALG_INLINE
 bool is_cntg_contig(const MatrixType& a) {
-	return a.cntg_step() == 1;
+	if constexpr(std::is_base_of_v<packed_matrix_base<typename MatrixType::value_type>, MatrixType>) {
+		return a.is_strd_unit() == a.is_trans();
+	}
+	else {
+		return a.cntg_step() == 1;
+	}
 }
 
 /**
@@ -492,9 +499,57 @@ static void copy_to_tri(const SrcMatType& src, DstMatType& dst, bool zero_slack)
 	}
 }
 
+namespace {
+
+template<typename MatType>
+constexpr bool is_dense_or_packed_triangular_v = is_triangular_matrix_v<MatType> &&
+	( std::is_base_of_v<matrix_base<typename MatType::value_type>, MatType> ||
+	  std::is_base_of_v<packed_matrix_base<typename MatType::value_type>, MatType> );
+
+/// copy_adaptor can use a copy kernel per column for triangular views over dense or packed storage
+template<typename SrcMatType, typename DstMatType>
+constexpr bool copy_adaptor_by_column_v =
+	is_dense_or_packed_triangular_v<SrcMatType> && is_dense_or_packed_triangular_v<DstMatType> &&
+	std::is_same_v<std::remove_cv_t<typename SrcMatType::value_type>, typename DstMatType::value_type> &&
+	value_type_is_one_of_v<DstMatType, float, double, complex_float, complex_double>;
+
+/// copy_adaptor for views whose columns are contiguous in memory and whose src(j, i) is the stored
+/// value: copies the overlap of each column with one copy kernel call. src and dst must not overlap.
+template<typename SrcMatType, typename DstMatType>
+PERFLIBS_LINALG_INLINE
+void copy_adaptor_by_column(const SrcMatType& src, DstMatType& dst) {
+	const auto copy_kernel = get_neon_copy_kernel<typename DstMatType::value_type>(1, 1);
+
+	const auto strd_last = min(src.strd(), dst.strd());
+
+	for(kernel_inttype i = 0; i < strd_last; ++i) {
+		const auto [ src_cntg_first, src_cntg_last ] = get_non_virtual_cntg_bounds_for_strd(src, i);
+		const auto [ dst_cntg_first, dst_cntg_last ] = get_non_virtual_cntg_bounds_for_strd(dst, i);
+
+		const auto cntg_first = max(src_cntg_first, dst_cntg_first);
+		const auto cntg_last  = min(src_cntg_last,  dst_cntg_last);
+
+		if(cntg_last > cntg_first) {
+			const auto length = cntg_last - cntg_first;
+			copy_kernel(length,
+			            src.sub_matrix(cntg_first, length, i, 1).data(), 1,
+			            dst.sub_matrix(cntg_first, length, i, 1).data(), 1);
+		}
+	}
+}
+
+} // namespace
+
 template<typename SrcMatType, typename DstMatType>
 PERFLIBS_LINALG_INLINE
 void copy_adaptor(const SrcMatType& src, DstMatType& dst, bool zero_slack = false) {
+
+	// a unit diagonal or conjugation makes src(j, i) differ from the stored value
+	if constexpr(copy_adaptor_by_column_v<SrcMatType, DstMatType>) {
+		if(!zero_slack && src.is_diag_physical() && is_cntg_contig(src) && is_cntg_contig(dst)) {
+			return copy_adaptor_by_column(src, dst);
+		}
+	}
 
 	auto gen_dst = to_general_matrix(dst);
 

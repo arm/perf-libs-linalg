@@ -127,7 +127,8 @@ constexpr auto is_triangular_form_v =
  */
 template<typename T>
 constexpr bool is_matrix_adaptor_v = std::is_base_of_v<matrix_base<typename T::value_type>, T> ||
-                                     std::is_base_of_v<banded_matrix_base<typename T::value_type>, T>;
+                                     std::is_base_of_v<banded_matrix_base<typename T::value_type>, T> ||
+                                     std::is_base_of_v<packed_matrix_base<typename T::value_type>, T>;
 
 /**
  * detect whether  or not T is a general_matrix
