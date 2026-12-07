@@ -94,11 +94,20 @@
 
 // 2 means any value other than 0.0 or 1.0.
 %for beta in ["general", "one", "zero"]:
-<% L = ".Lb{}".format(beta) %>\
+<% B = ".Lb{}".format(beta) %>\
 
-${L}_n_loop:
+${B}_n_loop:
 	cmp n_idx, N
-	bge ${L}_n_loop_done
+	bge ${B}_n_loop_done
+	// Choose a 4-, 8- or 12-column tile for the remaining columns.
+	sub tmp4_x, N, n_idx
+	cmp tmp4_x, #4
+	ble ${B}_w4_m_start
+	cmp tmp4_x, #8
+	ble ${B}_w8_m_start
+%for width in [12, 8, 4]:
+<% L = "{}_w{}".format(B, width) %>\
+${L}_m_start:
 	XZERO(m_idx)
 ${L}_m_loop:
 	cmp m_idx, M
@@ -114,26 +123,34 @@ ${L}_m_loop:
 	ZZERO(Ca_m0_n1)
 	ZZERO(Ca_m0_n2)
 	ZZERO(Ca_m0_n3)
+%if width >= 8:
 	ZZERO(Ca_m0_n4)
 	ZZERO(Ca_m0_n5)
 	ZZERO(Ca_m0_n6)
 	ZZERO(Ca_m0_n7)
+%endif
+%if width >= 12:
 	ZZERO(Ca_m0_n8)
 	ZZERO(Ca_m0_n9)
 	ZZERO(Ca_m0_na)
 	ZZERO(Ca_m0_nb)
+%endif
 	ZZERO(Ca_m1_n0)
 	ZZERO(Ca_m1_n1)
 	ZZERO(Ca_m1_n2)
 	ZZERO(Ca_m1_n3)
+%if width >= 8:
 	ZZERO(Ca_m1_n4)
 	ZZERO(Ca_m1_n5)
 	ZZERO(Ca_m1_n6)
 	ZZERO(Ca_m1_n7)
+%endif
+%if width >= 12:
 	ZZERO(Ca_m1_n8)
 	ZZERO(Ca_m1_n9)
 	ZZERO(Ca_m1_na)
 	ZZERO(Ca_m1_nb)
+%endif
 	beq ${L}_k_loop_done
 
 	subs k_idx, k_idx, #1
@@ -143,8 +160,12 @@ ${L}_m_loop:
 	addvl tmp1_x, tmp1_x, #2
 
 	ld1rqw { B_n0123.s }, p0/z, [tmp2_x]
+%if width >= 8:
 	ld1rqw { B_n4567.s }, p0/z, [tmp2_x, #16]
+%endif
+%if width >= 12:
 	ld1rqw { B_n89ab.s }, p0/z, [tmp2_x, #32]
+%endif
 	add tmp2_x, tmp2_x, #(3 << 4)
 
 	beq ${L}_k_loop_last_0
@@ -166,29 +187,39 @@ ${L}_k_loop:
 	fmla Ca_m1_n3.s, A_it${it}_m1.s, B_n0123.s[3]
 	ld1w { A_it${next}_m0.s }, p0/z, [tmp1_x, #-2, mul vl]
 
+%if width >= 8:
 	fmla Ca_m0_n4.s, A_it${it}_m0.s, B_n4567.s[0]
 	fmla Ca_m0_n5.s, A_it${it}_m0.s, B_n4567.s[1]
 	fmla Ca_m0_n6.s, A_it${it}_m0.s, B_n4567.s[2]
 	fmla Ca_m0_n7.s, A_it${it}_m0.s, B_n4567.s[3]
+%endif
 	ld1w { A_it${next}_m1.s }, p0/z, [tmp1_x, #-1, mul vl]
 
+%if width >= 8:
 	fmla Ca_m1_n4.s, A_it${it}_m1.s, B_n4567.s[0]
 	fmla Ca_m1_n5.s, A_it${it}_m1.s, B_n4567.s[1]
 	fmla Ca_m1_n6.s, A_it${it}_m1.s, B_n4567.s[2]
 	fmla Ca_m1_n7.s, A_it${it}_m1.s, B_n4567.s[3]
+%endif
 	ld1rqw { B_n0123.s }, p0/z, [tmp2_x, #-48]
 
+%if width >= 12:
 	fmla Ca_m0_n8.s, A_it${it}_m0.s, B_n89ab.s[0]
 	fmla Ca_m0_n9.s, A_it${it}_m0.s, B_n89ab.s[1]
 	fmla Ca_m0_na.s, A_it${it}_m0.s, B_n89ab.s[2]
 	fmla Ca_m0_nb.s, A_it${it}_m0.s, B_n89ab.s[3]
+%endif
+%if width >= 8:
 	ld1rqw { B_n4567.s }, p0/z, [tmp2_x, #-32]
+%endif
 
+%if width >= 12:
 	fmla Ca_m1_n8.s, A_it${it}_m1.s, B_n89ab.s[0]
 	fmla Ca_m1_n9.s, A_it${it}_m1.s, B_n89ab.s[1]
 	fmla Ca_m1_na.s, A_it${it}_m1.s, B_n89ab.s[2]
 	fmla Ca_m1_nb.s, A_it${it}_m1.s, B_n89ab.s[3]
 	ld1rqw { B_n89ab.s }, p0/z, [tmp2_x, #-16]
+%endif
 	beq ${L}_k_loop_last_${next}
 %endfor
 	b ${L}_k_loop
@@ -205,6 +236,7 @@ ${L}_k_loop_last_${it}:
 	fmla Ca_m1_n2.s, A_it${it}_m1.s, B_n0123.s[2]
 	fmla Ca_m1_n3.s, A_it${it}_m1.s, B_n0123.s[3]
 
+%if width >= 8:
 	fmla Ca_m0_n4.s, A_it${it}_m0.s, B_n4567.s[0]
 	fmla Ca_m0_n5.s, A_it${it}_m0.s, B_n4567.s[1]
 	fmla Ca_m0_n6.s, A_it${it}_m0.s, B_n4567.s[2]
@@ -214,7 +246,9 @@ ${L}_k_loop_last_${it}:
 	fmla Ca_m1_n5.s, A_it${it}_m1.s, B_n4567.s[1]
 	fmla Ca_m1_n6.s, A_it${it}_m1.s, B_n4567.s[2]
 	fmla Ca_m1_n7.s, A_it${it}_m1.s, B_n4567.s[3]
+%endif
 
+%if width >= 12:
 	fmla Ca_m0_n8.s, A_it${it}_m0.s, B_n89ab.s[0]
 	fmla Ca_m0_n9.s, A_it${it}_m0.s, B_n89ab.s[1]
 	fmla Ca_m0_na.s, A_it${it}_m0.s, B_n89ab.s[2]
@@ -224,6 +258,7 @@ ${L}_k_loop_last_${it}:
 	fmla Ca_m1_n9.s, A_it${it}_m1.s, B_n89ab.s[1]
 	fmla Ca_m1_na.s, A_it${it}_m1.s, B_n89ab.s[2]
 	fmla Ca_m1_nb.s, A_it${it}_m1.s, B_n89ab.s[3]
+%endif
 	b ${L}_k_loop_done
 %endfor
 
@@ -237,7 +272,7 @@ ${L}_k_loop_done:
 	whilelt p2.s, m_idx, M
 	whilelt p3.s, tmp3_x, M
 
-%for ofs in range(12):
+%for ofs in range(width):
 <% c_reg0 = "Ca_m0_n{}".format(hex(ofs)[2]) %>\
 <% c_reg1 = "Ca_m1_n{}".format(hex(ofs)[2]) %>\
 	add tmp4_x, n_idx, #${ofs}
@@ -275,10 +310,12 @@ ${L}_k_loop_done:
 
 ${L}_m_loop_done:
 	add n_idx, n_idx, #12
-	b ${L}_n_loop
+	b ${B}_n_loop
 
-${L}_n_loop_done:
-${L}_epilogue:
+%endfor
+
+${B}_n_loop_done:
+${B}_epilogue:
 	ldp x19, x20, [ sp, #224 ]
 	ldp x21, x22, [ sp, #208 ]
 	ldp x23, x24, [ sp, #192 ]
