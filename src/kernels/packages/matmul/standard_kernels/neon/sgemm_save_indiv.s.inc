@@ -43,6 +43,7 @@
 	str q24, [C_r0]
 
 .Lsgemm_c_r0_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r0_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r0_str1${label_sfx}
@@ -201,6 +202,7 @@
 	str q27, [C_r1]
 
 .Lsgemm_c_r1_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r1_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r1_str1${label_sfx}
@@ -359,6 +361,7 @@
 	str q24, [C_r2]
 
 .Lsgemm_c_r2_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r2_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r2_str1${label_sfx}
@@ -517,6 +520,7 @@
 	str q27, [C_r3]
 
 .Lsgemm_c_r3_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r3_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r3_str1${label_sfx}
@@ -675,6 +679,7 @@
 	str q24, [C_r4]
 
 .Lsgemm_c_r4_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r4_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r4_str1${label_sfx}
@@ -833,6 +838,7 @@
 	str q27, [C_r5]
 
 .Lsgemm_c_r5_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r5_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r5_str1${label_sfx}
@@ -991,6 +997,7 @@
 	str q24, [C_r6]
 
 .Lsgemm_c_r6_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r6_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r6_str1${label_sfx}
@@ -1149,6 +1156,7 @@
 	str q27, [C_r7]
 
 .Lsgemm_c_r7_odd${label_sfx}:
+	cbz m_scalar_tail, .Lsgemm_c_r7_odd_end${label_sfx}
 	add	tmp_x, a_row_idx, 1
 	cmp	m_size, tmp_x
 	beq .Lsgemm_c_r7_str1${label_sfx}

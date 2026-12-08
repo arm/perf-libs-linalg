@@ -30,7 +30,7 @@ b_row_idx .req x14
 a_row_idx .req x15
 
 k_size_bytes .req x16
-m_size_bytes .req x17
+m_scalar_tail .req x17
 
 C_r0 .req x19
 C_r1 .req x20
@@ -172,6 +172,10 @@ beta_as_int .req w11
 	//need to make this mechanism more efficient (in harmony with what's in the end of LOOP4END)
 	## //add	a_row_idx, a_row_idx, #12
 	sub	tmp_x, m_size, a_row_idx
+	// Full tiles and tails of 4 or 8 rows need no scalar output stores.
+	cmp tmp_x, #12
+	csel m_scalar_tail, xzr, tmp_x, ge
+	and m_scalar_tail, m_scalar_tail, #3
 	cmp tmp_x, #4
 	ble .LOOP4${label_sfx}_4
 	cmp tmp_x, #8
