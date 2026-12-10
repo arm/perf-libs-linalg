@@ -19,11 +19,11 @@ namespace perflibs::linalg {
 
 bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std::string_view> strategy_names) {
 	const auto n_strategies = strategy_names.size();
-	const auto pre_runs    = from_json_or(j, "pre_runs",    1_ki               );
-	const auto nruns       = from_json_or(j, "nruns",       1_ki               );
-	const auto niters      = from_json_or(j, "niters",      1_ki               );
-	const auto target_secs = from_json_or(j, "target_secs", 0.                 );
-	      auto ignore      = from_json_or(j, "ignore",      std::vector<bool>{});
+	const auto pre_runs        = from_json_or(j, "pre_runs",        1_ki               );
+	const auto nruns           = from_json_or(j, "nruns",           1_ki               );
+	const auto niters          = from_json_or(j, "niters",          1_ki               );
+	const auto time_limit_secs = from_json_or(j, "time_limit_secs", 0.                 );
+	      auto ignore          = from_json_or(j, "ignore",          std::vector<bool>{});
 
 	ignore.resize(n_strategies, false);
 
@@ -56,7 +56,7 @@ bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std
 		return std::pair { *strategy_index, *strategy_index + 1uz };
 	}();
 
-	return { { pre_runs, nruns, niters, target_secs }, std::move(ignore), first_strategy, last_strategy };
+	return { { pre_runs, nruns, niters, time_limit_secs }, std::move(ignore), first_strategy, last_strategy };
 }
 
 bench_result make_bench_result(const measurement_result& measurement, double nflops) {

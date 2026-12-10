@@ -6,12 +6,14 @@
 #ifndef PERFLIBS_BENCHMARK_MEASUREMENT_HPP
 #define PERFLIBS_BENCHMARK_MEASUREMENT_HPP
 
+#include "null_prepare.hpp"
 #include "statistics.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace perflibs::linalg {
 
@@ -19,7 +21,7 @@ struct measurement_settings {
 	std::int64_t pre_runs; // Individual warm-up calls, excluded from statistics.
 	std::int64_t nruns; // Number of measured batches to collect.
 	std::int64_t niters; // Requested calls per measured batch.
-	double target_secs; // Budget for timed batches, including preparation; zero means unlimited.
+	double time_limit_secs; // Budget for timed batches, including preparation; zero means unlimited.
 };
 
 struct measurement_result {
@@ -31,15 +33,15 @@ struct measurement_result {
 	double min_time = std::numeric_limits<double>::infinity();
 };
 
-// prepare() runs before each invoke(); invoke() returns execution success.
-// Callers supply operation-specific behavior.
+// A null_prepare skips preparation; other callbacks run before each invoke().
+// invoke() returns execution success. Callers supply operation-specific behavior.
 template<typename Clock = std::chrono::steady_clock, typename Prepare, typename Invoke>
 measurement_result measure(const measurement_settings& settings, const Prepare& prepare, const Invoke& invoke) {
 	measurement_result result;
 	// Warm-up calls are outside both the statistics and the measurement budget.
 	// If the invocation fails then we cannot obtain performance from this case.
 	for(std::int64_t i = 0; result.success && i != settings.pre_runs; ++i) {
-		prepare();
+		if constexpr(!std::is_same_v<Prepare, null_prepare>) { prepare(); }
 		result.success &= invoke();
 	}
 	if(!result.success) { return result; }
@@ -57,7 +59,7 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 		const auto iter_start = Clock::now();
 		// Need to pay attention to failed invocations for the case where pre_runs==0
 		for(; result.success && executed_iters != adapted_niters; ++executed_iters) {
-			prepare();
+			if constexpr(!std::is_same_v<Prepare, null_prepare>) { prepare(); }
 			result.success &= invoke();
 		}
 		const auto iter_end = Clock::now();
@@ -66,10 +68,10 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 		// Budget only the timed measurements; exclude bookkeeping between them.
 		// Keep the clock's native units to avoid rounding each measurement to seconds.
 		total_measurement_time += elapsed;
-		// Check if we have target_secs setting activated.
+		// Check if we have time_limit_secs setting activated.
 		// If so, check between measurements and discard the measurement that exceeds the budget.
 		// This cannot interrupt an invocation that is still running.
-		if(settings.target_secs > 0 && std::chrono::duration<double>(total_measurement_time).count() > settings.target_secs) {
+		if(settings.time_limit_secs > 0 && std::chrono::duration<double>(total_measurement_time).count() > settings.time_limit_secs) {
 			result.out_of_time = true;
 			break;
 		}
