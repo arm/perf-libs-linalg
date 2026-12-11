@@ -33,7 +33,7 @@ struct bench_result {
 };
 
 bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std::string_view> strategy_names);
-bench_result make_bench_result(const measurement_result& measurement, double nflops);
+bench_result make_bench_result(const measurement_result& measurement);
 nlohmann::json make_bench_output(const nlohmann::json& j);
 void append_bench_result(nlohmann::json& output, std::size_t index, std::string_view name,
 	const bench_result& result);

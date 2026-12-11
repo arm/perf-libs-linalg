@@ -8,7 +8,6 @@
 #include "perflibs_util.hpp"
 #include "statistics_json.hpp"
 
-#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -59,14 +58,13 @@ bench_settings parse_bench_settings(const nlohmann::json& j, std::span<const std
 	return { { pre_runs, nruns, niters, time_limit_secs }, std::move(ignore), first_strategy, last_strategy };
 }
 
-bench_result make_bench_result(const measurement_result& measurement, double nflops) {
-	const auto& time = measurement.time;
+bench_result make_bench_result(const measurement_result& measurement) {
 	return {
 		measurement.success,
 		measurement.out_of_time,
-		time,
-		time.n > 0 ? (nflops / time) / 1e6 : time,
-		std::max(0., nflops / measurement.min_time) / 1e6
+		measurement.time,
+		measurement.mflops,
+		measurement.max_mflops
 	};
 }
 

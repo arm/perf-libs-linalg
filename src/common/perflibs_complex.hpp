@@ -10,6 +10,7 @@
 #include <complex>
 
 #include "perflibs_float.hpp"
+#include "perflibs_type_traits.hpp"
 
 typedef std::complex<half> complex_half;
 typedef std::complex<float> complex_float;
@@ -46,17 +47,6 @@ inline half imag(half) {
 inline bf16 imag(bf16) {
 	return static_cast<bf16>( 0.0f );
 }
-
-template <typename T>
-struct is_complex : public std::false_type {};
-template <typename T>
-struct is_complex<std::complex<T>> : public std::true_type {};
-
-template <typename T>
-struct is_complex<const std::complex<T>> : public std::true_type {};
-
-template <typename T>
-inline constexpr bool is_complex_v = is_complex<T>::value;
 
 template <typename T>
 struct remove_complex {

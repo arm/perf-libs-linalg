@@ -42,8 +42,15 @@ int main(const int argc, const char* const argv[]) {
 				{ "n", result.time.n },
 				{ "mean", result.time.mean },
 				{ "stddev", result.time.stddev },
-				{ "min_time", result.min_time }
-			} }
+				{ "min", result.min_time }
+			}},
+			{ "mflops", {
+				{ "flops_per_call", result.flops_per_call },
+				{ "n", result.mflops.n },
+				{ "mean", result.mflops.mean },
+				{ "stddev", result.mflops.stddev },
+				{ "max", result.max_mflops }
+			}}
 		};
 		std::cout << output.dump(4) << std::endl;
 		if(!std::cout) throw std::runtime_error("Failed to write benchmark results");

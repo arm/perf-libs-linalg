@@ -6,12 +6,14 @@
 #ifndef PERFLIBS_PUBLIC_BENCH_GEMM_HPP
 #define PERFLIBS_PUBLIC_BENCH_GEMM_HPP
 
+#include "blas_nflop.hpp"
 #include "input.hpp"
 #include "pl_linalg_int.h"
 #include "random_data.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -90,6 +92,11 @@ public:
 		fill_random(std::span { a }, generator);
 		fill_random(std::span { b }, generator);
 		fill_random(std::span { c }, generator);
+	}
+
+	std::int64_t flops_per_call() const {
+		const auto& p = parameters;
+		return get_gemm_nflops<T>(p.m, p.n, p.k, p.alpha, p.beta);
 	}
 
 	// Call the supplied public GEMM function with the stored arguments and matrix buffers.

@@ -17,9 +17,10 @@
 namespace perflibs::linalg::public_bench {
 
 template<typename T, auto function>
-measurement_result run_gemm(const nlohmann::json& input, const measurement_settings& settings) {
+measurement_result run_gemm(const nlohmann::json& input, measurement_settings settings) {
 	// Validate arguments and allocate and fill matrices before measurement starts.
 	gemm_case<T> problem { input };
+	settings.flops_per_call = problem.flops_per_call();
 	// Reuse C between calls, including warm-ups, so nonzero beta uses the previous result.
 	return measure(settings, null_prepare {}, [&] {
 		problem.template invoke<function>();

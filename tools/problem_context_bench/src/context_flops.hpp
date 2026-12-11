@@ -269,10 +269,9 @@ auto get_dnflops(const matmul::matmul2<AMatrixType, BMatrixType, ScalarType>& pc
 		typename AMatrixType::value_type,
 		typename BMatrixType::value_type>;
 
-	return get_nflops<compute_precision>(
+	return get_gemm_nflops<compute_precision>(
 		pctx.a.strd(), pctx.b.strd(), pctx.a.cntg(),
-		pctx.alpha != one<ScalarType>,
-		pctx.beta  != one<ScalarType>);
+		pctx.alpha, pctx.beta);
 }
 
 template<typename AMatrixType, typename BMatrixType, typename CMatrixType, typename ScalarType>
@@ -282,10 +281,9 @@ auto get_dnflops(const matmul::matmul3<AMatrixType, BMatrixType, CMatrixType, Sc
 		typename BMatrixType::value_type,
 		typename CMatrixType::value_type>;
 
-	return get_nflops<compute_precision>(
+	return get_gemm_nflops<compute_precision>(
 		pctx.a.strd(), pctx.b.strd(), pctx.a.cntg(),
-		pctx.alpha != one<ScalarType>,
-		pctx.beta  != one<ScalarType>);
+		pctx.alpha, pctx.beta);
 }
 
 template<typename AMatrixType, typename BMatrixType, typename CMatrixType, typename ScalarType>

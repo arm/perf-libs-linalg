@@ -12,9 +12,10 @@ double perflibs::statistics::mean_incremental(normal_distribution in, double x) 
 }
 
 double perflibs::statistics::sample_stddev_incremental(normal_distribution in, double m, double x) {
+	if(in.n == 0) return 0;
 	double var = in.stddev*in.stddev;
 	var = (m - in.mean)*(m - in.mean) +
-		(in.n > 0 ? (var*(in.n-1) + (x - m)*(x - m))/in.n : (double) 0);
+		(var*(in.n-1) + (x - m)*(x - m))/in.n;
 	return std::sqrt(var);
 }
 

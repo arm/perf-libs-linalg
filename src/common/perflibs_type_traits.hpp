@@ -6,9 +6,21 @@
 #ifndef PERFLIBS_TYPE_TRAITS_HPP
 #define PERFLIBS_TYPE_TRAITS_HPP
 
+#include <complex>
 #include <type_traits>
 
 namespace perflibs {
+
+template <typename T>
+struct is_complex : public std::false_type {};
+template <typename T>
+struct is_complex<std::complex<T>> : public std::true_type {};
+
+template <typename T>
+struct is_complex<const std::complex<T>> : public std::true_type {};
+
+template <typename T>
+inline constexpr bool is_complex_v = is_complex<T>::value;
 
 template <typename T, typename U>
 #ifdef __cpp_concepts

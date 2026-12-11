@@ -24,22 +24,30 @@ struct measurement_settings {
 	std::int64_t niters; // Requested calls per measured batch.
 	double time_limit_secs; // Budget for timed batches, including preparation; zero means unlimited.
 	std::optional<double> target_secs; // Target for total timed batches; absent means no time target.
+	double flops_per_call; // Operation count per invocation, supplied by the routine handler.
 };
 
 struct measurement_result {
 	bool success = true;
 	bool out_of_time = false;
 	// Statistics across batch averages, expressed in seconds per invocation.
-	statistics::normal_distribution time;
+	statistics::normal_distribution time {};
 	// Minimum batch average; remains infinite when no measurement is accepted.
 	double min_time = std::numeric_limits<double>::infinity();
+	// Supplied by the routine handler; zero is valid for calls with no arithmetic.
+	double flops_per_call;
+	// Statistics across batch throughputs, expressed in MFLOP/s.
+	statistics::normal_distribution mflops {};
+	// Throughput is nonnegative; remains zero when no measurement is accepted.
+	double max_mflops = 0;
 };
 
 // A null_prepare skips preparation; other callbacks run before each invoke().
 // invoke() returns execution success. Callers supply operation-specific behavior.
+// Callers set settings.flops_per_call; the count is retained even when measurement fails.
 template<typename Clock = std::chrono::steady_clock, typename Prepare, typename Invoke>
 measurement_result measure(const measurement_settings& settings, const Prepare& prepare, const Invoke& invoke) {
-	measurement_result result;
+	measurement_result result { .flops_per_call = settings.flops_per_call };
 	// Warm-up calls are outside both the statistics and the measurement budget.
 	// If the invocation fails then we cannot obtain performance from this case.
 	for(std::int64_t i = 0; result.success && i != settings.pre_runs; ++i) {
@@ -92,9 +100,12 @@ measurement_result measure(const measurement_settings& settings, const Prepare& 
 			continue;
 		}
 		const auto time_per_iter = std::chrono::duration<double>(elapsed).count() / executed_iters;
+		const auto mflops_per_iter = result.flops_per_call / time_per_iter / 1e6;
 		result.min_time = std::min(result.min_time, time_per_iter);
+		result.max_mflops = std::max(result.max_mflops, mflops_per_iter);
 		// Each accepted batch contributes one average, regardless of its call count.
 		result.time = statistics::sample_normal_incremental(result.time, time_per_iter);
+		result.mflops = statistics::sample_normal_incremental(result.mflops, mflops_per_iter);
 		++num_measurements;
 		// Keep the batch that reaches the target and finish without reporting a timeout.
 		if(settings.target_secs && total_secs >= *settings.target_secs) { break; }
