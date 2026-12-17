@@ -51,3 +51,4 @@ endif()
 
 add_executable(bench_public_api src/main.cpp)
 target_link_libraries(bench_public_api PRIVATE public_api_cases build_options)
+target_link_options(bench_public_api PRIVATE ${LINALG_LINK_OPTIONS})
